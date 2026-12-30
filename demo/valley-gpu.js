@@ -24,7 +24,7 @@ function specialize(fragment,flags){
 }
 
 export function valleyMaterial(fragment,refs,flags){
-  const name=flags.FIR?'stand':flags.WATER?'reservoir':'watershed';
+  const name=flags.GRASS?'meadowGrass':flags.FIR?'stand':flags.WATER?'reservoir':flags.HIGHLANDS?'highlands':'watershed';
   const {wgsl,controls,images}=assembleSkyShader(specialize(fragment,flags),name);
   const links=new Map();
   function link(key,type){
@@ -54,6 +54,17 @@ export function valleyMaterial(fragment,refs,flags){
     inputs.n=varying(normalize(vec3(side.x,0,side.y)).mul(sign(uv().x.sub(.5))));
     inputs.green=varying(grain.y.mul(.68).add(.63));
     inputs.tile=varying(vec2(uv().x.add(floor(grain.x.mul(4))).mul(.25),uv().y));
+  }else if(flags.GRASS){
+    const root=attribute('root','vec4'),grain=attribute('grain','vec3'),a=grain.x.mul(6.28);
+    const side=vec2(cos(a).mul(pos.x).add(sin(a).mul(pos.z)),cos(a).mul(pos.z).sub(sin(a).mul(pos.x)));
+    const sway=sin(dot(root.xz,vec2(.72,.64)).add(link('time','float').mul(2.2)));
+    const bend=assembleSkyShader('varying vec2 uvSky;'+crownMotion+
+      'void main(){gl_FragColor=vec4(crownBend(uvSky),0.,0.);}','crownBend');
+    const wave=wgslFn(bend.wgsl)(root.xz,...bend.controls.map(({name,type})=>link(name,type))).xy;
+    const offset=side.add(link('wind','vec2').mul(.013).mul(sway).add(wave).mul(pos.y).mul(pos.y));
+    site=vec3(offset.x,pos.y,offset.y).mul(root.w).add(root.xyz);
+    inputs.n=varying(normalize(vec3(side.x,.4,side.y)));
+    inputs.green=varying(grain.y.mul(.60).add(.68));
   }else inputs.n=varying(normalGeometry);
   inputs.site=varying(site);
   const params=[vec2(0),...controls.map(({name,type})=>inputs[name]??link(name,type))];

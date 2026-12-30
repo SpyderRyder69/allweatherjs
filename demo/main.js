@@ -185,7 +185,7 @@ function showFront(s){
 function particles(owner,forest,level){
   // The overlook eye is at 52 m and the local ridge never exceeds 47 m.
   // Its snow volume ends at 47.75 m, so flakes need no terrain queries.
-  const overhead=frozen&&!forest;
+  const overhead=frozen&&!forest&&!owner.highlands;
   const settings=forest?owner.precipitation:{seed:182,
     volume:overhead?{radius:10.2,above:5.7,below:4.25}:undefined};
   const next=createPrecipitation({scene,quality:level,groundAt:overhead?undefined:owner.groundAt,
@@ -254,9 +254,9 @@ function size(place=false){
     // Keep the foot of the shower and the ridgeline above the station.
     // Resizing preserves any pitch the user has added by dragging.
     const covered=plate?.cloudscape?Math.max(0,.96-document.querySelector('.deck').getBoundingClientRect().top/height):0;
-    const pitch=homePitch()-Math.atan(covered*Math.tan(camera.fov*Math.PI/360));
+    const pitch=homePitch()-(valley?.highlands ? .115 : 0)-Math.atan(covered*Math.tan(camera.fov*Math.PI/360));
     if(place){
-      camera.position.set(0,plate?.eye??52,0);
+      camera.position.set(0,valley?.highlands?valley.groundAt(0,0)+3.2:plate?.eye??52,0);
       camera.rotation.set(pitch,yaw,0,'YXZ');
     }else{
       camera.rotation.y+=yaw-home;
@@ -273,9 +273,9 @@ function size(place=false){
 // Keep the old view usable during the lazy import. Only the last request
 // can take ownership of the camera, particles and render loop.
 async function selectView(next,level,restore=false){
-  const ticket=++revision,forest=next!=='valley';
-  const replace=forest?(!woodland||level!==quality):!valley;
-  const place=restore||next!==view,leavingValley=forest&&!!valley;
+  const ticket=++revision,forest=next==='grove'||next==='leaf',highlands=next==='highlands';
+  const replace=forest?(!woodland||level!==quality):(!valley||valley.highlands!==highlands);
+  const place=restore||next!==view,leavingValley=replace&&!!valley;
   let candidate;
   choose('view',next);
   choose('quality',level);
@@ -289,9 +289,10 @@ async function selectView(next,level,restore=false){
       }else{
         const [{createValley},native,post,plant]=await Promise.all([import('./valley.js'),
           renderer.isWebGPURenderer?import('./valley-gpu.js'):null,
-          renderer.isWebGPURenderer?import('./lens-gpu.js'):null,makeMaterials(renderer)]);
+          renderer.isWebGPURenderer?import('./lens-gpu.js'):null,highlands?null:makeMaterials(renderer)]);
+        const profile=highlands?await import('./highlands.js'):null;
         if(ticket!==revision)return;
-        candidate=createValley(scene,sky,native?.valleyMaterial,renderer,post?.gpuMaterial,plant);
+        candidate=createValley(scene,sky,native?.valleyMaterial,renderer,post?.gpuMaterial,plant,profile?.createHighlandProfile());
       }
     }
     if(ticket!==revision){candidate?.dispose();return}
@@ -299,6 +300,7 @@ async function selectView(next,level,restore=false){
     if(replace||restore||level!==quality)particles(candidate??woodland??valley,forest,level);
     if(replace){
       glass?.attach?.(candidate.surface);
+      if(highlands||valley?.highlands){lightning?.dispose();lightning=undefined}
       valley?.dispose();
       woodland?.dispose();
       valley=forest?undefined:candidate;

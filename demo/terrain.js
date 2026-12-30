@@ -54,14 +54,14 @@ export function ridge(x,z){
 
 // Logarithmic rings keep the near ground dense all around the observer.
 // Tree feet query exactly the same function as the mesh generator.
-export function relief(){
-  const slices=706,rows=215,vertices=[],index=[];
+export function relief(heightAt=ridge,slices=706,rows=215,inner=.01){
+  const vertices=[],index=[];
   for(let j=0;j<=rows;j++){
-    const r=10*(Math.exp(j*.034)-1)+.01;
+    const r=10*(Math.exp(j*.034)-1)+inner;
     for(let i=0;i<slices;i++){
       const a=i*2*pi/slices;
       const x=r*sin(a),z=r*cos(a);
-      vertices.push(x,ridge(x,z),z);
+      vertices.push(x,heightAt(x,z),z);
       if(j===0)continue;
       const p=i+j*slices,q=(i+1)%slices+j*slices;
       index.push(p-slices,p,q,q,q-slices,p-slices);
@@ -75,7 +75,7 @@ export function relief(){
 
 // Give each stand a rounded cross-section, shared trunk and independent
 // turn. The smaller trees use one less plane at long range.
-export function firs(far=false){
+export function firs(far=false,profile){
   const g=new InstancedBufferGeometry();
   const points=[],tex=[],indices=[],roots=[],grain=[];
   const sides=far?2:3;
@@ -89,14 +89,14 @@ export function firs(far=false){
     indices.push(base,base+1,base+3,base,base+3,base+2);
   }
   const inner=far?176:31,outer=far?1900:176;
-  const count=far?93800:5300;
+  const count=profile?.count??(far?93800:5300);
   for(let i=0;i<count;i++){
     const a=hash(i,181)*2*pi;
     const d=lerp(inner,outer,Math.pow(hash(i,102),far?.99:.65));
-    const x=d*sin(a),z=d*cos(a),y=ridge(x,z);
-    if(y<lake-1.6)continue;
+    const x=d*sin(a),z=d*cos(a),y=profile?profile.heightAt(x,z):ridge(x,z);
+    if(profile?!profile.filter(x,z,d):y<lake-1.6)continue;
     const height=lerp(6.8,15.2,hash(i,3))*(1+.4*n(x,z,37));
-    if(d<62&&y+height-49>-d*.116)continue;
+    if(!profile&&d<62&&y+height-49>-d*.116)continue;
     roots.push(x,y-height*.05,z,height);
     grain.push(hash(84,i),hash(33,i),hash(137,i));
   }
