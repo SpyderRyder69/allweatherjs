@@ -236,10 +236,24 @@ void main(){
       if(foliage==2.)lush=mix(lush,lush*vec3(1.58,.83,.53),.55);
       if(foliage==3.)lush*=vec3(.88,.76,.63);
       vec3 stone=mix(vec3(.063,.068,.061),vec3(.24,.235,.19),noise(site.xz*2.9));
+      #ifdef GRASS
+      #else
+        // Match actual WeedsJS linear pigments only under the planted meadow.
+        // No extra noise work on the grass blades or the distant landscape.
+        float meadowDistance=length(site.xz);
+        if(meadowDistance<28.){
+          float patch=noise(site.xz*.48+vec2(5.,-7.))*.72+noise(site.xz*1.35)*.28;
+          float carpet=smoothstep(.19,.42,patch)*(1.-smoothstep(13.,28.,meadowDistance));
+          float cure=max(smoothstep(.40,.88,noise(site.xz*.40+vec2(4.,-13.)))*.82,
+                         .69*smoothstep(1.,3.,foliage));
+          vec3 grassFloor=mix(vec3(.068,.184,.029),vec3(.23,.223,.048),cure)*(.56+.20*tussock);
+          lush=mix(lush,grassFloor,carpet);
+        }
+      #endif
       albedo=mix(lush,stone,rock);
       #ifdef GRASS
         float blend=1.-smoothstep(13.,28.,length(site.xz));
-        albedo=mix(lush,meadowPigment*green*.72,blend*.74);
+        albedo=mix(lush,meadowPigment*green*.72,blend*.84);
         #ifdef FLOWER
           albedo=meadowPigment*green;
         #endif

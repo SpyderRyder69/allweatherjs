@@ -17,11 +17,27 @@ function noise(x,z,size){
   return (hash(i,j)*(1-u)+hash(i+1,j)*u)*(1-v)+(hash(i,j+1)*(1-u)+hash(i+1,j+1)*u)*v;
 }
 export const meadowReach=28;
-export function meadowCover(x,z){
+function originalCover(x,z){
   const d=Math.hypot(x,z);
   const patch=noise(x,z,3.1)*.66+noise(x+27,z-19,.72)*.34;
   // Empty hollows, dense groups, and an irregular, feathered outer margin.
   return smooth(.23,.62,patch)*(1-smooth(15+3*noise(x,z,5),meadowReach,d));
+}
+// Same spatial noise as the Highlands ground shader, so green carpet and
+// clearings agree in world space. This is evaluated once at planting time.
+function surfaceNoise(x,z){
+  const fract=v=>v-Math.floor(v);
+  const h=(a,b)=>{
+    let r=fract(a*.1031),g=fract(b*.0832),q=fract(a*.0973);
+    const t=r*(g+25.37)+g*(r+25.37)+q*(q+25.37);
+    r+=t;g+=t;q+=t;return fract((r+q)*g);
+  };
+  const i=Math.floor(x),j=Math.floor(z),u=smooth(0,1,x-i),v=smooth(0,1,z-j);
+  return (h(i,j)*(1-u)+h(i+1,j)*u)*(1-v)+(h(i,j+1)*(1-u)+h(i+1,j+1)*u)*v;
+}
+export function meadowCover(x,z){
+  const patch=surfaceNoise(x*.48+5,z*.48-7)*.72+surfaceNoise(x*1.35,z*1.35)*.28;
+  return smooth(.19,.42,patch)*(1-smooth(13,meadowReach,Math.hypot(x,z)));
 }
 function rootAt(groundAt,x,z,scale,seed,dry,roots,grain,slopes){
   const y=groundAt(x,z);
@@ -41,7 +57,7 @@ function batch(groundAt,species,lod,points,flower=false){
   if(!flower){
     // Each WeedsJS ribbon ring is an adjacent left/right pair. Keep its
     // centerline exactly intact, widening both edges for pixel coverage.
-    const width=lod==='near'?2.2:lod==='mid'?2.9:3.5;
+    const width=lod==='near'?2.6:lod==='mid'?3.2:3.7;
     for(let i=0;i<position.length;i+=6)for(let axis=0;axis<3;axis++){
       const a=position[i+axis],b=position[i+3+axis],mid=(a+b)*.5;
       position[i+axis]=mid+(a-mid)*width;
@@ -65,26 +81,38 @@ function batch(groundAt,species,lod,points,flower=false){
 }
 export function meadowGrass(groundAt){
   const bands={near:[],mid:[],far:[]},flowers={oxeyeDaisy:[],cornflower:[]};
-  // Bounded, progressive distribution: denser in the first few metres and
-  // thinner over distant ground. Exactly one LOD for each permanent root.
+  // Jittered cells avoid the large accidental holes of independent random
+  // roots. Detail classes overlap radially, with no moving camera LOD boundary.
+  function plantGrid(step,reach,band,weight,short=false){
+    const n=Math.ceil(reach/step);
+    const salt=band==='near'?100:band==='mid'?200:short?400:300;
+    for(let i=-n;i<=n;i++)for(let j=-n;j<=n;j++){
+      const seed=(i+1024)*2048+j+1024+salt*4194304;
+      const x=(i+.16+.68*hash(seed,11))*step,z=(j+.16+.68*hash(seed,12))*step;
+      const d=Math.hypot(x,z),cover=meadowCover(x,z);
+      if(d<.7||d>=reach||hash(seed,13)>cover*weight(d))continue;
+      const slope=Math.hypot(groundAt(x+.18,z)-groundAt(x-.18,z),groundAt(x,z+.18)-groundAt(x,z-.18))/.36;
+      if(slope>.95&&hash(seed,277)<smooth(.95,1.6,slope))continue;
+      const edge=1-smooth(15,meadowReach,d);
+      const scale=(short?.48+.22*hash(seed,302):.95+.59*hash(seed,302))*(.15+.85*edge);
+      const dry=smooth(.40,.88,surfaceNoise(x*.40+4,z*.40-13)*.8+hash(seed,87)*.2)*.82;
+      bands[band].push([x,z,scale,seed,dry]);
+    }
+  }
+  plantGrid(.35,4.4,'near',d=>1-smooth(3,4.4,d));
+  plantGrid(.49,9.8,'mid',d=>smooth(2.5,4.4,d)*(1-smooth(7.4,9.8,d)));
+  plantGrid(.43,5.8,'far',d=>.85*(1-smooth(4,5.8,d)),true);
+  plantGrid(.87,meadowReach,'far',d=>smooth(6.8,10,d));
+  // Keep the existing wildflowers unchanged, including their original roots.
   for(let i=0;i<6200;i++){
     const a=hash(i,614)*TAU,d=meadowReach*Math.pow(hash(i,711),.66);
-    const x=d*Math.sin(a),z=d*Math.cos(a),cover=meadowCover(x,z);
-    if(d<.7||hash(i,451)>cover)continue;
-    // Rocky crests keep their original relief and colour, rather than being
-    // carpeted in grass. Root lookup is the same triangulated groundAt.
+    if(d<=3||d>=12||hash(i,903)<=.971)continue;
+    const x=d*Math.sin(a),z=d*Math.cos(a),cover=originalCover(x,z);
+    if(cover<=.4||hash(i,451)>cover)continue;
     const slope=Math.hypot(groundAt(x+.18,z)-groundAt(x-.18,z),groundAt(x,z+.18)-groundAt(x,z-.18))/.36;
     if(slope>.95&&hash(i,277)<smooth(.95,1.6,slope))continue;
-    const edge=1-smooth(16,meadowReach,d);
-    const scale=(.52+.91*hash(i,302))*(.68+.42*cover)*(.13+.87*edge);
-    const dry=smooth(.38,.82,noise(x+12,z-39,2.5)*.63+hash(i,87)*.37);
-    // Vary the transition radii slightly per root; no runtime LOD switching.
-    const band=d<5.4+1.2*hash(i,661)?'near':d<9.8+1.8*hash(i,662)?'mid':'far';
-    bands[band].push([x,z,scale,i,dry]);
-    if(d>3&&d<12&&cover>.4&&hash(i,903)>.971){
-      const species=hash(i,105)>.55?'oxeyeDaisy':'cornflower';
-      if(flowers[species].length<16)flowers[species].push([x,z,.64+.38*hash(i,100),i,0]);
-    }
+    const species=hash(i,105)>.55?'oxeyeDaisy':'cornflower';
+    if(flowers[species].length<16)flowers[species].push([x,z,.64+.38*hash(i,100),i,0]);
   }
   return [
     ...Object.entries(bands).map(([lod,points])=>batch(groundAt,'meadow',lod,points)),
