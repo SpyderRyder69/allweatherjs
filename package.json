@@ -45,8 +45,11 @@
     "three": ">=0.185.1 <0.189"
   },
   "devDependencies": {
+    "playwright": "1.62.1",
     "three": "0.185.1",
-    "vite": "8.2.2",
-    "playwright": "1.62.1"
+    "vite": "8.2.2"
+  },
+  "dependencies": {
+    "weedsjs": "https://codeload.github.com/maxliebscher/WeedsJS/tar.gz/5f4d733381b2a1b31ca0ab436f7102cdd41bae14"
   }
 }

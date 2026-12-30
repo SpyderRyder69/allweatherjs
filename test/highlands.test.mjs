@@ -27,13 +27,16 @@ test('Highlands groundAt matches rendered mesh triangles and stays below terrain
     assert.ok(hit,'missing surface at '+d);
     assert.ok(Math.abs(hit.point.y-groundAt(x,z))<.001,'surface mismatch at '+d);
   }
-  assert.ok(profile.grass.instanceCount<8500);
+  assert.ok(profile.grass.reduce((sum,g)=>sum+g.instanceCount,0)<8500);
   for(const g of [near,far]){
     const roots=g.attributes.root.array;
     for(let i=0;i<roots.length;i+=4)assert.ok(Math.abs(roots[i+1]+roots[i+3]*.05-groundAt(roots[i],roots[i+2]))<.003);
     g.dispose();
   }
-  const roots=profile.grass.attributes.root.array;
-  for(let i=0;i<roots.length;i+=4)assert.ok(Math.abs(roots[i+1]+.015-groundAt(roots[i],roots[i+2]))<.003);
-  profile.grass.dispose();geometry.dispose();mesh.material.dispose();
+  for(const grass of profile.grass){
+    const roots=grass.attributes.root.array;
+    for(let i=0;i<roots.length;i+=4)assert.ok(Math.abs(roots[i+1]+.015-groundAt(roots[i],roots[i+2]))<.003);
+    grass.dispose();
+  }
+  geometry.dispose();mesh.material.dispose();
 });
