@@ -1,6 +1,6 @@
 // Original Highland meadow profile for the existing AllWeatherJS landscape owner.
 import {relief,firs} from './terrain.js';
-import {InstancedBufferGeometry,Float32BufferAttribute,InstancedBufferAttribute} from 'three';
+import {meadowGrass} from './meadow.js';
 
 const TAU=2*Math.PI, slices=384, rows=215;
 const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
@@ -72,31 +72,6 @@ export function meshGround(geometry){
     }
     return highlandHeight(x,z);
   };
-}
-
-// A bounded foreground only: three tapered blades per clump. Seeded roots
-// sit on the actual triangulated surface. No alpha textures or extra pass.
-function meadowGrass(groundAt){
-  const g=new InstancedBufferGeometry(),pos=[],uv=[],root=[],grain=[];
-  for(let i=0;i<3;i++){
-    const a=i*TAU/3,dx=Math.cos(a),dz=Math.sin(a),sx=-dz*.12,sz=dx*.12;
-    pos.push(dx*.13+sx,0,dz*.13+sz,dx*.13-sx,0,dz*.13-sz,dx*.54,1-i*.12,dz*.54);
-    uv.push(0,0,1,0,.5,1);
-  }
-  for(let i=0;i<8500;i++){
-    const a=hash(i,614)*TAU,d=19*Math.sqrt(hash(i,711));
-    const x=d*Math.sin(a),z=d*Math.cos(a),cover=noise(x,z,2.4);
-    if(d<.7||hash(i,451)>.42+.54*cover)continue;
-    const height=.19+.32*hash(i,302)*(.7+.6*cover);
-    root.push(x,groundAt(x,z)-.015,z,height);
-    grain.push(hash(i,53),hash(i,64),hash(i,87));
-  }
-  g.setAttribute('position',new Float32BufferAttribute(pos,3));
-  g.setAttribute('uv',new Float32BufferAttribute(uv,2));
-  g.setAttribute('root',new InstancedBufferAttribute(new Float32Array(root),4));
-  g.setAttribute('grain',new InstancedBufferAttribute(new Float32Array(grain),3));
-  g.instanceCount=root.length/4;
-  return g;
 }
 
 export function createHighlandProfile(){

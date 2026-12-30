@@ -40,8 +40,11 @@ ${crownMotion}
 #ifdef GRASS
 attribute vec4 root;
 attribute vec3 grain;
+attribute vec2 meadowSlope;
+attribute vec3 meadowFresh,meadowDry;
+varying vec3 meadowPigment;
 uniform vec2 wind;
-uniform float time;
+uniform float time,foliage,snow;
 ${crownMotion}
 #endif
 varying vec3 site,n;
@@ -62,12 +65,26 @@ void main(){
   #endif
   #ifdef GRASS
     float a=6.28*grain.x;
-    vec2 side=mat2(cos(a),-sin(a),sin(a),cos(a))*position.xz;
+    mat2 turn=mat2(cos(a),-sin(a),sin(a),cos(a));
+    vec2 side=turn*position.xz;
     float sway=sin(dot(root.xz,vec2(.72,.64))+time*2.2);
-    site.xz=side+(wind*.013*sway+crownBend(root.xz))*position.y*position.y;
-    site=site*root.w+root.xyz;
-    n=normalize(vec3(side.x,.4,side.y));
-    green=.68+grain.y*.60;
+    float height=max(0.,position.y);
+    float cover=1.-.75*smoothstep(.2,.98,snow);
+    #ifdef FLOWER
+      float presence=(1.-smoothstep(1.6,3.,foliage))*(1.-smoothstep(.48,.92,snow));
+      cover*=presence;
+    #endif
+    vec2 bend=(wind*.022*sway+crownBend(root.xz))*height*height*cover;
+    vec3 local=vec3(side.x+bend.x,position.y*cover+dot(side,meadowSlope),side.y+bend.y);
+    #ifdef FLOWER
+      local*=presence;
+    #endif
+    site=local*root.w+root.xyz;
+    vec2 normalSide=turn*normal.xz;
+    n=normalize(vec3(normalSide.x,normal.y,normalSide.y));
+    green=.81+grain.y*.30;
+    float cure=max(grain.z,.69*smoothstep(1.,3.,foliage));
+    meadowPigment=mix(meadowFresh,meadowDry,cure);
   #endif
   gl_Position=projectionMatrix*viewMatrix*vec4(site,1.);
 }`;
@@ -77,6 +94,9 @@ varying vec3 site,n;
 varying float green;
 uniform float time,night,wet,mist,snow,flurry,glow,power;
 uniform float foliage;
+#ifdef GRASS
+varying vec3 meadowPigment;
+#endif
 uniform vec3 stroke,channelAxis;
 uniform vec4 discharge;
 uniform vec3 sun,beam,horizon;
@@ -218,7 +238,11 @@ void main(){
       vec3 stone=mix(vec3(.063,.068,.061),vec3(.24,.235,.19),noise(site.xz*2.9));
       albedo=mix(lush,stone,rock);
       #ifdef GRASS
-        albedo=lush*green*1.16;
+        float blend=1.-smoothstep(13.,28.,length(site.xz));
+        albedo=mix(lush,meadowPigment*green*.72,blend*.74);
+        #ifdef FLOWER
+          albedo=meadowPigment*green;
+        #endif
         sunlit+=solar*.33*pow(forward,3.);
       #endif
     #endif
@@ -332,7 +356,10 @@ export function createValley(scene,sky,gpuMaterial,renderer,gpuPass,plant,profil
   if(!profile)add('Reservoir',new T.PlaneGeometry(2970,3290).rotateX(-Math.PI*.5).translate(0,lake,-630),{WATER:1});
   add('Far stand',far,{FIR:1});
   add('Near stand',near,{FIR:1});
-  if(profile?.grass)add('Foreground meadow grass',profile.grass,{HIGHLANDS:1,GRASS:1});
+  if(profile?.grass)for(const grass of profile.grass){
+    const {species,lod,flower}=grass.userData;
+    add('Meadow '+species+' '+lod,grass,flower?{HIGHLANDS:1,GRASS:1,FLOWER:1}:{HIGHLANDS:1,GRASS:1});
+  }
   return {
     groundAt,
     highlands:!!profile,

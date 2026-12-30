@@ -1,7 +1,7 @@
 import {DoubleSide, NodeMaterial} from 'three/webgpu';
 import {
   attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, cos, dot, floor, normalize,
-  normalGeometry, positionGeometry, sampler, sign, sin, texture, uniform, uv, varying, vec2, vec3, vec4, wgslFn
+  normalGeometry, positionGeometry, sampler, sign, sin, texture, uniform, uv, varying, vec2, vec3, vec4, wgslFn, max, mix, smoothstep
 } from 'three/tsl';
 import {assembleSkyShader} from '../src/gpu/assemble.js';
 import {crownMotion} from './valley.js';
@@ -24,7 +24,7 @@ function specialize(fragment,flags){
 }
 
 export function valleyMaterial(fragment,refs,flags){
-  const name=flags.GRASS?'meadowGrass':flags.FIR?'stand':flags.WATER?'reservoir':flags.HIGHLANDS?'highlands':'watershed';
+  const name=flags.FLOWER?'meadowFlower':flags.GRASS?'meadowGrass':flags.FIR?'stand':flags.WATER?'reservoir':flags.HIGHLANDS?'highlands':'watershed';
   const {wgsl,controls,images}=assembleSkyShader(specialize(fragment,flags),name);
   const links=new Map();
   function link(key,type){
@@ -61,10 +61,18 @@ export function valleyMaterial(fragment,refs,flags){
     const bend=assembleSkyShader('varying vec2 uvSky;'+crownMotion+
       'void main(){gl_FragColor=vec4(crownBend(uvSky),0.,0.);}','crownBend');
     const wave=wgslFn(bend.wgsl)(root.xz,...bend.controls.map(({name,type})=>link(name,type))).xy;
-    const offset=side.add(link('wind','vec2').mul(.013).mul(sway).add(wave).mul(pos.y).mul(pos.y));
-    site=vec3(offset.x,pos.y,offset.y).mul(root.w).add(root.xyz);
-    inputs.n=varying(normalize(vec3(side.x,.4,side.y)));
-    inputs.green=varying(grain.y.mul(.60).add(.68));
+    const height=max(0,pos.y),snow=link('snow','float'),foliage=link('foliage','float');
+    let cover=smoothstep(.2,.98,snow).mul(-.75).add(1);
+    const presence=flags.FLOWER?smoothstep(1.6,3,foliage).oneMinus().mul(smoothstep(.48,.92,snow).oneMinus()):1;
+    if(flags.FLOWER)cover=cover.mul(presence);
+    const offset=side.add(link('wind','vec2').mul(.022).mul(sway).add(wave).mul(height).mul(height).mul(cover));
+    site=vec3(offset.x,pos.y.mul(cover).add(dot(side,attribute('meadowSlope','vec2'))),offset.y).mul(root.w).mul(presence).add(root.xyz);
+    const n=normalGeometry;
+    const normalSide=vec2(cos(a).mul(n.x).add(sin(a).mul(n.z)),cos(a).mul(n.z).sub(sin(a).mul(n.x)));
+    inputs.n=varying(normalize(vec3(normalSide.x,n.y,normalSide.y)));
+    inputs.green=varying(grain.y.mul(.30).add(.81));
+    const cure=max(grain.z,smoothstep(1,3,foliage).mul(.69));
+    inputs.meadowPigment=varying(mix(attribute('meadowFresh','vec3'),attribute('meadowDry','vec3'),cure));
   }else inputs.n=varying(normalGeometry);
   inputs.site=varying(site);
   const params=[vec2(0),...controls.map(({name,type})=>inputs[name]??link(name,type))];
