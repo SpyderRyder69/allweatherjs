@@ -9,7 +9,6 @@ import {moments,initialScene,viewLink} from './start.js';
 import {skies} from './skies.js';
 
 const $=id=>document.getElementById(id);
-if(import.meta.env.DEV)$('trailer').href=import.meta.env.BASE_URL+'docs/media/AllWeatherJS-Skies.mp4';
 let canvas=$('sky');
 const status=$('status');
 let glass,squall,lightning;
@@ -357,6 +356,18 @@ function reset(){
   return selectView(options.view,options.quality,true);
 }
 function bind(){
+  const interfaceRoot=$('weather-interface'),cleanView=$('clean-view');
+  cleanView.onclick=()=>{
+    const hidden=!interfaceRoot.hidden;
+    interfaceRoot.hidden=hidden;
+    cleanView.setAttribute('aria-pressed',String(hidden));
+    const label=hidden?'Show interface':'Hide interface';
+    cleanView.setAttribute('aria-label',label);
+    cleanView.title=label;
+    // Eliminate compositor panes as well as DOM controls, including on a paused frame.
+    glass?.refresh();
+    change();
+  };
   connect('banks',group=>{
     const next=group==='skies';
     if(next!==skyBank)selectMoment(next?lastSky:lastSeason);
@@ -466,7 +477,7 @@ function bind(){
   });
   canvas.addEventListener('lostpointercapture',()=>{drag=undefined});
   window.addEventListener('keydown',e=>{
-    if(e.key==='Escape'&&$('open').getAttribute('aria-expanded')==='true'){
+    if(e.key==='Escape'&&!interfaceRoot.hidden&&$('open').getAttribute('aria-expanded')==='true'){
       panel(false);$('open').focus();
     }
     if(e.target!==canvas&&e.target!==document.body)return;

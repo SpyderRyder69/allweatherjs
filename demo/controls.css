@@ -512,3 +512,14 @@ h2 { text-align: center; font-size: 1.25rem; letter-spacing: -.028em }
   border: 1.5px solid var(--rim); box-shadow: inset 0 0 7px #dcf8ff97, 0 0 3px #9be4ff82;
 }
 @media (prefers-reduced-motion: reduce) { button { transition: none } }
+
+/* CLEAN VIEW: independent of the in-scene glass compositor. */
+#clean-view {
+  position: fixed; top: var(--top); right: var(--right); z-index: 10;
+  width: 44px; height: 44px; border-radius: 50%;
+  background: #1523338c; border: 1px solid #ffffff42;
+  color: #fffdf6; text-shadow: 0 1px 3px #000;
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+}
+#clean-view svg { width: 22px; height: 22px }
+#clean-view[aria-pressed=true] { background: #15233359 }
