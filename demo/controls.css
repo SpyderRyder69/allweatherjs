@@ -523,3 +523,8 @@ h2 { text-align: center; font-size: 1.25rem; letter-spacing: -.028em }
 }
 #clean-view svg { width: 22px; height: 22px }
 #clean-view[aria-pressed=true] { background: #15233359 }
+
+/* Keep the desktop eye clear of the weather panel's top-right close button. */
+@media (hover: hover) and (pointer: fine) {
+  #clean-view { left: var(--left); right: auto }
+}
