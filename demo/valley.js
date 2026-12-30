@@ -37,6 +37,13 @@ uniform vec2 wind;
 uniform float time;
 ${crownMotion}
 #endif
+#ifdef GRASS
+attribute vec4 root;
+attribute vec3 grain;
+uniform vec2 wind;
+uniform float time;
+${crownMotion}
+#endif
 varying vec3 site,n;
 varying float green;
 void main(){
@@ -52,6 +59,15 @@ void main(){
     site=site*root.w+root.xyz;
     green=.63+grain.y*.68;
     tile=vec2((uv.x+floor(grain.x*4.))*.25,uv.y);
+  #endif
+  #ifdef GRASS
+    float a=6.28*grain.x;
+    vec2 side=mat2(cos(a),-sin(a),sin(a),cos(a))*position.xz;
+    float sway=sin(dot(root.xz,vec2(.72,.64))+time*2.2);
+    site.xz=side+(wind*.013*sway+crownBend(root.xz))*position.y*position.y;
+    site=site*root.w+root.xyz;
+    n=normalize(vec3(side.x,.4,side.y));
+    green=.68+grain.y*.60;
   #endif
   gl_Position=projectionMatrix*viewMatrix*vec4(site,1.);
 }`;
@@ -188,6 +204,24 @@ void main(){
       albedo*=vec3(1.51,1.7,1.48);
       sunlit+=solar*pow(forward,3.)*.52;
     }else if(foliage==0.)albedo*=vec3(1.32,1.37,1.18);
+    #ifdef HIGHLANDS
+      // World-scale meadow patches, close grass flecks and exposed stone.
+      float meadow=noise(site.xz*.055);
+      float tussock=noise(site.xz*1.8);
+      float closeDetail=1.-smoothstep(15.,75.,d);
+      float blade=noise(site.xz*vec2(12.,4.));
+      float rock=smoothstep(.30,.69,(1.-N.y)*1.8+.46*noise(site.xz*.47)+.16*field);
+      vec3 lush=mix(vec3(.022,.061,.013),vec3(.115,.19,.039),smoothstep(.13,.85,meadow*.65+patches*.35));
+      lush*=.72+.48*tussock+closeDetail*.37*(blade-.45);
+      if(foliage==2.)lush=mix(lush,lush*vec3(1.58,.83,.53),.55);
+      if(foliage==3.)lush*=vec3(.88,.76,.63);
+      vec3 stone=mix(vec3(.063,.068,.061),vec3(.24,.235,.19),noise(site.xz*2.9));
+      albedo=mix(lush,stone,rock);
+      #ifdef GRASS
+        albedo=lush*green*1.16;
+        sunlit+=solar*.33*pow(forward,3.);
+      #endif
+    #endif
     float cap=smoothstep(.08,.81,snow*(N.y+.45+.33*detail));
     if(foliage==3.){
       cap=smoothstep(.3,1.19,snow*(N.y+.19+.45*detail));
@@ -274,10 +308,11 @@ void main(){
 }`;
 
 const uniform=value=>({value});
-export function createValley(scene,sky,gpuMaterial,renderer,gpuPass,plant){
+export function createValley(scene,sky,gpuMaterial,renderer,gpuPass,plant,profile){
   let film,banks;
   const firAtlas=needles();
-  const far=firs(true),near=firs(),stands=treeCover(near,far);
+  const far=profile?.far??firs(true),near=profile?.near??firs(),stands=treeCover(near,far);
+  const groundAt=profile?.groundAt??((x,z)=>Math.max(ridge(x,z),lake));
   const u={...sky.reflection,toView:uniform(new T.Matrix3()),layers:uniform(new T.Vector4()),firAtlas:uniform(firAtlas),stands:uniform(stands),...sky.shadowUniforms,time:uniform(0),wind:uniform(new T.Vector2()),
     stroke:uniform(new T.Vector3()),stormAxis:uniform(new T.Vector4()),stormTiming:uniform(new T.Vector4()),passing:uniform(0),
     skyFill:uniform(1),localRain:uniform(0),
@@ -286,19 +321,21 @@ export function createValley(scene,sky,gpuMaterial,renderer,gpuPass,plant){
     sun:uniform(new T.Vector3()),power:uniform(0),foliage:uniform(-1),
     beam:uniform(new T.Color()),horizon:uniform(new T.Color())};
   const group=new T.Group();
-  const tree=plant&&frameTree(group,u,plant);
+  const tree=profile?undefined:plant&&frameTree(group,u,plant);
   scene.add(group);
   function add(name,geometry,defines){
     const material=gpuMaterial?gpuMaterial(fragmentShader,u,defines):new T.ShaderMaterial({vertexShader,fragmentShader,uniforms:u,defines,side:T.DoubleSide});
     const mesh=new T.Mesh(geometry,material);
     mesh.name=name;mesh.frustumCulled=false;group.add(mesh);
   }
-  add('Watershed',relief(),{});
-  add('Reservoir',new T.PlaneGeometry(2970,3290).rotateX(-Math.PI*.5).translate(0,lake,-630),{WATER:1});
+  add(profile?'Highland meadow':'Watershed',profile?.geometry??relief(),profile?{HIGHLANDS:1}:{});
+  if(!profile)add('Reservoir',new T.PlaneGeometry(2970,3290).rotateX(-Math.PI*.5).translate(0,lake,-630),{WATER:1});
   add('Far stand',far,{FIR:1});
   add('Near stand',near,{FIR:1});
+  if(profile?.grass)add('Foreground meadow grass',profile.grass,{HIGHLANDS:1,GRASS:1});
   return {
-    groundAt(x,z){return Math.max(ridge(x,z),lake)},
+    groundAt,
+    highlands:!!profile,
     place(theme,camera,yaw,level){tree?.frame(theme,camera,yaw,level)},
     update(s,camera,theme){
       tree?.update(s);
@@ -311,7 +348,7 @@ export function createValley(scene,sky,gpuMaterial,renderer,gpuPass,plant){
       const hit=s.strike,source=hit?.source??s.flash;
       u.impactWave.value.set(source.x,source.z,hit?.age??0,hit&&hit.age>=0?source.strength:0);
       u.stroke.value.copy(source);
-      if(hit)u.stroke.value.y=Math.max(lake,ridge(source.x,source.z));
+      if(hit)u.stroke.value.y=groundAt(source.x,source.z);
       u.channelAxis.value.set(hit?.cloudX??source.x,source.y,hit?.cloudZ??source.z).sub(u.stroke.value);
       u.discharge.value.set(hit?.returnStroke??0,hit?.impact??0,hit?.afterglow??0,
         Math.max(40,source.y-u.stroke.value.y));
@@ -325,7 +362,7 @@ export function createValley(scene,sky,gpuMaterial,renderer,gpuPass,plant){
         theme==='after'?.4:theme==='blue'?.76:.33*T.MathUtils.smoothstep(age,19.5,23)*
         (1-T.MathUtils.smoothstep(age,26,30)))*(1-s.rain);
       if(mist>.001)banks??=createMistBanks({scene:group,seed:313,count:248,
-        groundAt(x,z){const y=ridge(x,z);return y>lake+3?y:null}});
+        groundAt(x,z){if(profile)return groundAt(x,z);const y=ridge(x,z);return y>lake+3?y:null}});
       banks?.update(camera,s,mist);
       u.night.value=s.night;u.wet.value=s.wetness;u.mist.value=s.fog;
       u.snow.value=Math.max(s.snowCover,s.snow*.59);

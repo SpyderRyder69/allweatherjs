@@ -29,12 +29,12 @@ export function initialScene(search){
   }
   const legacy=['preset','time','clouds','rain','speed','snow','fog'].some(k=>search.has(k));
   const sky=search.get('sky');
-  const season=Object.hasOwn(skies,sky)?sky:Object.hasOwn(moments,supplied)?supplied:!supplied&&!legacy&&view==='valley'?'autumn':null;
+  const season=Object.hasOwn(skies,sky)?sky:Object.hasOwn(moments,supplied)?supplied:!supplied&&!legacy&&(view==='valley'||view==='highlands')?'autumn':null;
   const moment=moments[season]??skies[season];
   const snowfall=!search.has('preset')&&overrides(search,'snow').snow!==undefined;
   const curated=!!moment&&!search.has('preset')&&(!snowfall||moment.preset==='snow');
   const base=initialWeather(search);
-  const trail=!legacy&&!moment&&view!=='valley';
+  const trail=!legacy&&!moment&&view!=='valley'&&view!=='highlands';
   const preset=curated?moment.preset:snowfall?'snow':trail?'rain':base.preset;
   const hour=search.has('time')?base.hour:moment?.hour??(trail?16+40/60:base.hour);
   return {view,season,preset,hour,curated,edits:overrides(search,preset)};
@@ -42,7 +42,7 @@ export function initialScene(search){
 
 export function initialView(search){
   const view=search.get('view');
-  return view==='grove'||view==='leaf'?view:'valley';
+  return view==='grove'||view==='leaf'||view==='highlands'?view:'valley';
 }
 
 // Keep the host path, renderer, unrelated query parameters and fragment.

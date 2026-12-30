@@ -101,7 +101,7 @@ nav button[aria-pressed=true], nav button[aria-expanded=true] {
 }
 #view svg { width: 1.3em; height: 1.1em }
 #view button[aria-pressed=true] svg { color: #b7eeff }
-#view button:last-child svg { width: 1.12em }
+#view button[data-value="leaf"] svg { width: 1.12em }
 .library { grid-area: seasons; position: relative; height: 100%; min-width: 0 }
 #programs {
   position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(100% + .26rem);
@@ -527,4 +527,11 @@ h2 { text-align: center; font-size: 1.25rem; letter-spacing: -.028em }
 /* Keep the desktop eye clear of the weather panel's top-right close button. */
 @media (hover: hover) and (pointer: fine) {
   #clean-view { left: var(--left); right: auto }
+}
+
+/* Four landscape choices fit the current station without expanding it. */
+#view button[data-value="highlands"] { flex: 1.46; font-size: .91em; white-space: nowrap }
+@media (max-width: 1100px) {
+  #view button svg { display: none }
+  #view button { min-width: 0; gap: 0 }
 }
