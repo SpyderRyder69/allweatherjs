@@ -60,3 +60,29 @@ test('meadow cover has real bare patches and fades continuously to zero',()=>{
     assert.ok(sample(meadowReach-.05)<.001);
   }
 });
+
+test('healthy foreground is a continuous carpet with short infill, within the previous triangle budget',()=>{
+  const grass=meadowGrass(ground),roots=[];
+  let triangles=0,short=0;
+  for(const g of grass){
+    triangles+=g.index.count/3*g.instanceCount;
+    if(!g.userData.flower){
+      const r=g.attributes.root.array;
+      for(let i=0;i<r.length;i+=4){
+        roots.push([r[i],r[i+2]]);
+        if(Math.hypot(r[i],r[i+2])<4&&r[i+3]<.75)short++;
+      }
+    }
+    g.dispose();
+  }
+  let covered=0,total=0;
+  for(let x=-4;x<4;x+=.15)for(let z=-4;z<4;z+=.15){
+    const d=Math.hypot(x,z);
+    if(d<.9||d>4||meadowCover(x,z)<.8)continue;
+    total++;
+    if(roots.some(([rx,rz])=>(rx-x)**2+(rz-z)**2<.25**2))covered++;
+  }
+  assert.ok(covered/total>.94,'healthy ground has closely spaced roots');
+  assert.ok(short>100,'short foreground infill');
+  assert.ok(triangles<=59582,'no increase in vegetation triangles');
+});
