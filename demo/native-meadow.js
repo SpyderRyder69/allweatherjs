@@ -3,6 +3,7 @@
 import {DirectionalLight,HemisphereLight,MathUtils} from 'three';
 import {createGrass,createGrassWind,grassProfiles} from 'weedsjs/grass';
 import {flightLimits} from './flight-motion.js';
+import {uniform,positionGeometry,positionWorld,varying,smoothstep,mix,texture,max,vec4} from 'three/tsl';
 
 // Approved reference footprint and unchanged world-space seed origin.
 // Keep this footprint for the existing separate flower placement filter.
@@ -65,8 +66,38 @@ export function createNativeMeadow(groundAt,native,light='sunset',rockMask=()=>1
   // Lab High doesn't enable the meadow shadow map.
   field.group.add(skyLight,sun,sun.target);
   let wind,last;
+  const enabled=uniform(0),patched=new WeakSet();
+  function applyLighting(s,rig){
+    if(!rig)return;
+    enabled.value=rig.enabled?1:0;
+    if(rig.enabled&&s.sun&&s.tint){
+      sun.position.set(s.sun.x,s.sun.y,s.sun.z).multiplyScalar(88);
+      sun.color.setRGB(s.tint.r,s.tint.g,s.tint.b);
+      sun.intensity=3.65*(s.sunlight??1);
+      skyLight.intensity=1.85*Math.max(.13,(s.ambient??.575)/.575);
+    }else{
+      sun.position.fromArray(p.direction).normalize().multiplyScalar(88);sun.color.set(p.sun);sun.intensity=p.power;skyLight.intensity=p.ambient;
+    }
+    for(const mesh of field.group.children){
+      const mat=mesh.material;if(!mat?.colorNode||!mat.opticsNode||patched.has(mat))continue;
+      patched.add(mat);
+      // Existing WeedsJS lighting model already has true thin-leaf transmission.
+      // Strengthen it on exposed tips only, and retain the approved pigment.
+      const tip=smoothstep(.06,.72,varying(positionGeometry.y));
+      const coords=positionWorld.xz.sub(uniform(rig.contact.centre)).div(72).add(.5);
+      const border=smoothstep(.37,.49,max(coords.sub(.5).abs().x,coords.sub(.5).abs().y)).oneMinus();
+      const contact=texture(rig.contact.texture,coords.clamp(0,1)).r.mul(border);
+      const world=positionWorld.xz;
+      const tree=texture(rig.field,world.div(world.abs().add(340)).mul(.5).add(.5)).a;
+      const roots=mix(.68,1,tip);
+      mat.colorNode=mat.colorNode.mul(mix(1,roots.mul(max(contact,tree).mul(.46).oneMinus()),enabled));
+      const optics=mat.opticsNode;
+      mat.opticsNode=vec4(optics.x.mul(mix(1,mix(1,1.24,tip),enabled)).saturate(),optics.yzw);
+      mat.needsUpdate=true;
+    }
+  }
   return {group:field.group,field,native:true,
-    update(s,camera,theme){
+    update(s,camera,theme,rig){
       const [wx,wz]=meadowWindTarget(s);
       wind??=createGrassWind(wx,wz);
       const t=s.time,dt=last===undefined?0:Math.max(0,Math.min(.05,t-last));last=t;
@@ -83,6 +114,7 @@ export function createNativeMeadow(groundAt,native,light='sunset',rockMask=()=>1
         field.group.visible=altitude<32;
         if(altitude<36)field.update(camera,t,wind,null,false,1800);
       }else field.update(camera,t,wind);
+      applyLighting(s,rig);
     },
     dispose(){field.group.remove(skyLight,sun,sun.target);sun.dispose();field.dispose()}
   };

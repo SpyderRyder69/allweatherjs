@@ -75,6 +75,7 @@ export function valleyMaterial(fragment,refs,flags){
     inputs.meadowPigment=varying(mix(attribute('meadowFresh','vec3'),attribute('meadowDry','vec3'),cure));
   }else inputs.n=varying(normalGeometry);
   if(flags.STONE)inputs.stonePigment=varying(attribute('stoneColour','vec3'));
+  if(flags.STONE&&flags.HIGHLAND_LIGHT)inputs.rockSelf=varying(attribute('stoneOcclusion','float'));
   if(flags.FLIGHT_STONE){
     const anchor=attribute('stoneAnchor','vec3');
     site=mix(anchor,pos,smoothstep(32,56,cameraPosition.sub(anchor).length()).oneMinus());

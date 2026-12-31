@@ -51,7 +51,7 @@ export function buildFlightStoneTile(i,j,bedAt){
   g.userData.ranges=cell.ranges;
   return g;
 }
-export function createFlightStoneStream(group,material,bedAt){
+export function createFlightStoneStream(group,material,bedAt,prepare=g=>g){
   const active=new Map();let lastX=NaN,lastZ=NaN,queue=[],disposed=false,suspended=false;
   const size=flightStoneTile,{load,unload}=flightStoneFade;
   function remove(key,tile){tile?.removeFromParent();tile?.geometry.dispose();active.delete(key)}
@@ -75,7 +75,7 @@ export function createFlightStoneStream(group,material,bedAt){
     for(const tile of active.values())if(tile)tile.visible=true;
     for(let c=0;c<budget&&queue.length;c++){
       const {i,j,key}=queue.shift(),g=buildFlightStoneTile(i,j,bedAt);
-      const mesh=g?new Mesh(g,material):null;
+      const mesh=g?new Mesh(prepare(g),material):null;
       if(mesh){mesh.name='GeoloJS flight tile '+key;group.add(mesh)}
       active.set(key,mesh);
     }

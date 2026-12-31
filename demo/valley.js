@@ -9,6 +9,7 @@ import {frameTree} from './overlook.js';
 import {stormBendGLSL,writeStormUniforms} from '../src/storm-front.js';
 import {soakedAir} from '../src/clouds/curtain.js';
 import {createMistBanks} from '../src/mist.js';
+import {highlandLightGLSL} from './highland-light-shader.js';
 
 // Pressure reaches each crown after the light. The short, damped motion is
 // evaluated from the strike age, so seeking and pausing have the same pose.
@@ -49,6 +50,8 @@ ${crownMotion}
 #endif
 #ifdef STONE
 attribute vec3 stoneColour;
+attribute float stoneOcclusion;
+varying float rockSelf;
 #ifdef FLIGHT_STONE
 attribute vec3 stoneAnchor;
 #endif
@@ -62,6 +65,7 @@ void main(){
   n=normal;
   #ifdef STONE
     stonePigment=stoneColour;
+    rockSelf=stoneOcclusion;
     #ifdef FLIGHT_STONE
       float detail=1.-smoothstep(32.,56.,length(cameraPosition-stoneAnchor));
       site=mix(stoneAnchor,position,detail);
@@ -110,6 +114,7 @@ uniform float time,night,wet,mist,snow,flurry,glow,power;
 uniform float foliage;
 #ifdef STONE
 varying vec3 stonePigment;
+varying float rockSelf;
 #endif
 #ifdef GRASS
 varying vec3 meadowPigment;
@@ -136,6 +141,9 @@ uniform vec4 layers;
 ${aerialPerspective}
 ${shadowLookup}
 ${airShafts}
+#ifdef HIGHLAND_LIGHT
+${highlandLightGLSL}
+#endif
 #ifdef WATER
 #else
   uniform float passing,skyFill,localRain;
@@ -217,7 +225,11 @@ void main(){
       albedo*=.32+1.1*smoothstep(.24,.83,relief);
       light*=.56+.51*N.y;
       sunlit*=.6+.58*soil;
+      #ifdef HIGHLAND_LIGHT
+      if(foliage>=0.&&d<720.&&lightEnabled<.5){
+      #else
       if(foliage>=0.&&d<720.){
+      #endif
         float veil=1.-smoothstep(425.,720.,d);
         float contact=canopyAt(site.xz).r;
         float shade=contact;
@@ -269,6 +281,32 @@ void main(){
       float grain=noise(site.xz*18.+site.y*7.);
       albedo=stonePigment*(.76+.32*grain*(1.-smoothstep(6.,13.,d)));
       light*=.85+.15*max(0.,N.y);
+    #endif
+    #ifdef HIGHLAND_LIGHT
+      if(lightEnabled>.5){
+        float shadow=0.;
+        if(lightDirect>.005&&d<3500.)shadow=highlandShadow(site,sun,1.-lightDirect)*(1.-smoothstep(2700.,3500.,d));
+        float directVisibility=1.-.91*shadow*lightDirect;
+        #ifdef FIR
+          // Crown interior and lower branches retain diffuse light; the
+          // sun-facing outer needles and native backscatter stay luminous.
+          float crownAO=(1.-smoothstep(.24,.85,crown))*(.45+.55*(1.-facing));
+          light*=1.-.46*crownAO;
+          sunlit*=1.-.32*crownAO*lightDirect;
+        #else
+          float contact=highlandAt(site.xz).a;
+          float stoneContact=localRockContact(site.xz);
+          #ifdef STONE
+            light*=1.-.48*contact;
+            light*=1.-.62*rockSelf;
+            sunlit*=1.-.27*rockSelf*lightDirect;
+          #else
+            light*=1.-max(.48*contact,.58*stoneContact);
+          #endif
+        #endif
+        sunlit*=directVisibility;
+        solar*=directVisibility;
+      }
     #endif
     float cap=smoothstep(.08,.81,snow*(N.y+.45+.33*detail));
     if(foliage==3.){
@@ -368,6 +406,8 @@ export function createValley(scene,sky,gpuMaterial,renderer,gpuPass,plant,profil
   let film,banks,water,flightGrass,flightRocks,flightActive=false;
   const firAtlas=needles();
   const far=profile?.far??firs(true),near=profile?.near??firs(),stands=treeCover(near,far);
+  const lighting=profile?.createLight?.();
+  if(lighting)lighting.enabled=true;
   const groundAt=profile?.groundAt??((x,z)=>Math.max(ridge(x,z),lake));
   const u={...sky.reflection,toView:uniform(new T.Matrix3()),layers:uniform(new T.Vector4()),firAtlas:uniform(firAtlas),stands:uniform(stands),...sky.shadowUniforms,time:uniform(0),wind:uniform(new T.Vector2()),
     stroke:uniform(new T.Vector3()),stormAxis:uniform(new T.Vector4()),stormTiming:uniform(new T.Vector4()),passing:uniform(0),
@@ -376,10 +416,11 @@ export function createValley(scene,sky,gpuMaterial,renderer,gpuPass,plant,profil
     wet:uniform(0),night:uniform(0),mist:uniform(0),flurry:uniform(0),snow:uniform(0),glow:uniform(0),
     sun:uniform(new T.Vector3()),power:uniform(0),foliage:uniform(-1),
     beam:uniform(new T.Color()),horizon:uniform(new T.Color())};
+  if(lighting)Object.assign(u,{lightEnabled:uniform(1),lightDirect:uniform(1),highlandField:uniform(lighting.field),rockContact:uniform(lighting.contact.texture),rockCentre:uniform(lighting.contact.centre)});
   const group=new T.Group();
   const tree=profile?undefined:plant&&frameTree(group,u,plant);
   scene.add(group);
-  const makeMaterial=defines=>gpuMaterial?gpuMaterial(fragmentShader,u,defines):new T.ShaderMaterial({vertexShader,fragmentShader,uniforms:u,defines,side:T.DoubleSide});
+  const makeMaterial=defines=>{if(lighting)defines={...defines,HIGHLAND_LIGHT:1};return gpuMaterial?gpuMaterial(fragmentShader,u,defines):new T.ShaderMaterial({vertexShader,fragmentShader,uniforms:u,defines,side:T.DoubleSide})};
   function add(name,geometry,defines){
     const material=makeMaterial(defines);
     const mesh=new T.Mesh(geometry,material);
@@ -412,6 +453,7 @@ export function createValley(scene,sky,gpuMaterial,renderer,gpuPass,plant,profil
   }
   return {
     groundAt,setFlight,
+    setLighting(enabled){if(lighting){lighting.enabled=enabled;u.lightEnabled.value=enabled?1:0}},
     get flightPending(){return !!flightRocks?.pending},
     async initWater(){
       if(!profile?.lake)return;
@@ -459,10 +501,14 @@ export function createValley(scene,sky,gpuMaterial,renderer,gpuPass,plant,profil
         u.power.value+=.3*s.moonlight;
         u.beam.value.setRGB(.34,.54,.99);
       }
+      if(lighting){
+        u.lightDirect.value=T.MathUtils.smoothstep(s.sun.y,.012,.10)*(1-.87*T.MathUtils.smoothstep(s.clouds??0,.35,.95))*(1-.7*(s.rain??0));
+        if(lighting.enabled)lighting.contact.update(camera,flightActive);
+      }
       if(flightActive){
         flightRocks?.update(camera);
-        flightGrass?.update(s,camera,theme);
-      }else grassLayer?.update(s,camera,theme);
+        flightGrass?.update(s,camera,theme,lighting);
+      }else grassLayer?.update(s,camera,theme,lighting);
       water?.weather(s);
     },
     get surface(){
@@ -478,7 +524,7 @@ export function createValley(scene,sky,gpuMaterial,renderer,gpuPass,plant,profil
       film.render(scene,camera,state,theme,visibleWater);
     },
     dispose(){
-      setFlight(false);water?.dispose();film?.dispose();banks?.dispose();tree?.dispose();grassLayer?.dispose();
+      setFlight(false);lighting?.dispose();water?.dispose();film?.dispose();banks?.dispose();tree?.dispose();grassLayer?.dispose();
       group.removeFromParent();firAtlas.dispose();stands.dispose();
       for(const m of group.children){m.geometry.dispose();m.material.dispose()}
     }

@@ -40,3 +40,12 @@ body.flying #meadow-renderer { display:none }
  #flight-stick{width:112px}
  .flight-lift button{height:48px}
 }
+
+/* The comparison is available from both the stationary and drone views. */
+#light-compare {position:fixed;z-index:9;top:var(--top);left:var(--left);
+ min-height:44px;padding:0 12px;border:1px solid #ffffff55;border-radius:24px;
+ background:#152333b8;color:white;font-size:13px;font-weight:650;touch-action:manipulation}
+#light-compare[aria-pressed=false]{background:#26303bd4}
+#panel:not([hidden]) ~ #light-compare{visibility:hidden}
+@media (hover:hover) and (pointer:fine){#light-compare{left:calc(var(--left) + 54px)}}
+@media (orientation:portrait) and (max-width:350px){body.flying #light-compare{top:calc(var(--top) + 58px)}}

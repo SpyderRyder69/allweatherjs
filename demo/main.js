@@ -59,7 +59,7 @@ let home=homeYaw(),tilt=homePitch();
 let quality=options.quality,playing=!quiet&&!search.has('paused'),rate=1,dirty=true;
 let audio,context,active=false;
 let renderer,sky,precipitation,valley,woodland,view,flight;
-let revision=0,disposed=false;
+let revision=0,disposed=false,enhancedLighting=true;
 const scene=new T.Scene();
 const camera=new T.PerspectiveCamera(52,1,.08,40000);
 const right=new T.Vector3();
@@ -327,6 +327,8 @@ async function selectView(next,level,restore=false){
     const meadowStatus=$('meadow-renderer');
     meadowStatus.hidden=!highlands;
     $('flight-launch').hidden=!highlands||!!flight?.active;
+    $('light-compare').hidden=!highlands;
+    if(highlands)valley.setLighting(enhancedLighting);
     meadowStatus.textContent=renderer.isWebGPURenderer
       ?'WebGPU · Wild Meadow (native High)'
       :'WebGL 2 classic · Wild Meadow unavailable';
@@ -379,6 +381,13 @@ function bind(){
     cleanView.title=label;
     // Eliminate compositor panes as well as DOM controls, including on a paused frame.
     glass?.refresh();
+    change();
+  };
+  $('light-compare').onclick=()=>{
+    if(view!=='highlands')return;
+    enhancedLighting=!enhancedLighting;valley.setLighting(enhancedLighting);
+    indicator($('light-compare'),enhancedLighting);
+    $('light-compare').textContent=enhancedLighting?'Light: After':'Light: Before';
     change();
   };
   connect('banks',group=>{
