@@ -50,6 +50,7 @@
     "vite": "8.2.2"
   },
   "dependencies": {
+    "geolojs": "https://codeload.github.com/maxliebscher/GeoloJS/tar.gz/c81ae8376453109b4385924895553286deade3d0",
     "weedsjs": "https://codeload.github.com/maxliebscher/WeedsJS/tar.gz/5f4d733381b2a1b31ca0ab436f7102cdd41bae14"
   }
 }

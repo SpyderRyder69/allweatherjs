@@ -2,6 +2,7 @@
 import {relief,firs} from './terrain.js';
 import {meadowGrass} from './meadow.js';
 import {createNativeMeadow,inWildMeadowPlot} from './native-meadow.js';
+import {createHighlandStone} from './highland-stone.js';
 
 const TAU=2*Math.PI, slices=384, rows=215;
 const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
@@ -17,18 +18,6 @@ function noise(x,z,scale){
   const i=Math.floor(x),j=Math.floor(z),u=smooth(0,1,x-i),v=smooth(0,1,z-j);
   return mix(mix(hash(i,j),hash(i+1,j),u),mix(hash(i,j+1),hash(i+1,j+1),u),v);
 }
-function rockRelief(x,z){
-  // Embedded, irregular stone outcrops; part of the ground mesh, not props.
-  const cell=3.2,i=Math.floor(x/cell),j=Math.floor(z/cell);
-  let y=0;
-  for(let a=i-1;a<=i+1;a++)for(let b=j-1;b<=j+1;b++){
-    if(hash(a,b)<.73)continue;
-    const dx=x-(a+.2+.6*hash(a+30,b))*cell,dz=z-(b+.2+.6*hash(a,b+51))*cell;
-    const r=Math.hypot(dx/(.55+.8*hash(a+13,b)),dz/(.5+.5*hash(a,b+19)));
-    y=Math.max(y,(.18+.54*hash(a-30,b))*Math.pow(1-smooth(.25,1,r),1.5));
-  }
-  return y;
-}
 export function highlandHeight(x,z){
   const d=Math.hypot(x,z);
   // A rolling grassy shoulder above a broad, asymmetric basin.
@@ -41,7 +30,7 @@ export function highlandHeight(x,z){
   let y=mix(near,folds,smooth(110,510,d));
   y=mix(y,mountain,smooth(600,2000,d));
   y=mix(y,far,smooth(2600,6200,d));
-  if(d<100)y+= (1-smooth(36,100,d))*(.36*(noise(x,z,.9)-.5)+rockRelief(x,z));
+  if(d<100)y+= (1-smooth(36,100,d))*(.36*(noise(x,z,.9)-.5));
   return y;
 }
 
@@ -77,10 +66,11 @@ export function meshGround(geometry){
 
 export function createHighlandProfile(native=false,light='sunset'){
   const geometry=relief(highlandHeight,slices,rows,0),groundAt=meshGround(geometry);
+  const stone=createHighlandStone(geometry);
   const forest=(x,z,d)=>d>115&&noise(x,z,180)*.67+noise(x,z,38)*.33>.57;
   return {
-    geometry,groundAt,grass:meadowGrass(groundAt,true,(x,z)=>!native||!inWildMeadowPlot(x,z)),
-    createGrassLayer:native=>createNativeMeadow(groundAt,native,light),
+    geometry,groundAt,rocks:stone.rocks,stone,grass:meadowGrass(groundAt,true,(x,z)=>(!native||!inWildMeadowPlot(x,z))&&stone.mask(x,z)===1),
+    createGrassLayer:native=>createNativeMeadow(groundAt,native,light,stone.mask),
     far:firs(true,{heightAt:groundAt,count:32000,filter:forest}),
     near:firs(false,{heightAt:groundAt,count:1400,filter:forest}),
     highlands:true

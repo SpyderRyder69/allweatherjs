@@ -24,7 +24,7 @@ function specialize(fragment,flags){
 }
 
 export function valleyMaterial(fragment,refs,flags){
-  const name=flags.FLOWER?'meadowFlower':flags.GRASS?'meadowGrass':flags.FIR?'stand':flags.WATER?'reservoir':flags.HIGHLANDS?'highlands':'watershed';
+  const name=flags.STONE?'highlandStone':flags.FLOWER?'meadowFlower':flags.GRASS?'meadowGrass':flags.FIR?'stand':flags.WATER?'reservoir':flags.HIGHLANDS?'highlands':'watershed';
   const {wgsl,controls,images}=assembleSkyShader(specialize(fragment,flags),name);
   const links=new Map();
   function link(key,type){
@@ -74,6 +74,7 @@ export function valleyMaterial(fragment,refs,flags){
     const cure=max(grain.z,smoothstep(1,3,foliage).mul(.69));
     inputs.meadowPigment=varying(mix(attribute('meadowFresh','vec3'),attribute('meadowDry','vec3'),cure));
   }else inputs.n=varying(normalGeometry);
+  if(flags.STONE)inputs.stonePigment=varying(attribute('stoneColour','vec3'));
   inputs.site=varying(site);
   const params=[vec2(0),...controls.map(({name,type})=>inputs[name]??link(name,type))];
   for(const image of images){

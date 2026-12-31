@@ -47,12 +47,19 @@ uniform vec2 wind;
 uniform float time,foliage,snow;
 ${crownMotion}
 #endif
+#ifdef STONE
+attribute vec3 stoneColour;
+varying vec3 stonePigment;
+#endif
 varying vec3 site,n;
 varying float green;
 void main(){
   site=position;
   green=1.;
   n=normal;
+  #ifdef STONE
+    stonePigment=stoneColour;
+  #endif
   #ifdef FIR
     float a=6.28*grain.x+position.y*grain.z*.085;
     vec2 side=mat2(cos(a),-sin(a),sin(a),cos(a))*position.xz;
@@ -94,6 +101,9 @@ varying vec3 site,n;
 varying float green;
 uniform float time,night,wet,mist,snow,flurry,glow,power;
 uniform float foliage;
+#ifdef STONE
+varying vec3 stonePigment;
+#endif
 #ifdef GRASS
 varying vec3 meadowPigment;
 #endif
@@ -246,6 +256,13 @@ void main(){
         sunlit+=solar*.33*pow(forward,3.);
       #endif
     #endif
+    #ifdef STONE
+      // GeoloJS supplies the mineral colour; use the same atmospheric and
+      // cloud lighting as the surrounding terrain, not a separate light rig.
+      float grain=noise(site.xz*18.+site.y*7.);
+      albedo=stonePigment*(.76+.32*grain*(1.-smoothstep(6.,13.,d)));
+      light*=.85+.15*max(0.,N.y);
+    #endif
     float cap=smoothstep(.08,.81,snow*(N.y+.45+.33*detail));
     if(foliage==3.){
       cap=smoothstep(.3,1.19,snow*(N.y+.19+.45*detail));
@@ -254,8 +271,16 @@ void main(){
         light*=.39+.68*crown;
       #endif
     }
+    #ifdef STONE
+      // Snow collects on upward surfaces, not the vertical rock sides.
+      cap=smoothstep(.22,.83,snow*(.14+.86*max(0.,N.y)+.20*detail));
+    #endif
     col=mix(albedo*(1.-wet*.41),vec3(.59,.66,.82),cap);
     col*=light+ll*sunlit*1.26;
+    #ifdef STONE
+      float sheen=pow(max(0.,dot(reflect(ray,N),sun)),28.);
+      col+=ll*solar*wet*sheen*.12*(1.-cap);
+    #endif
     col*=mix(skyFill,1.,thick*power);
     if(passing>0.){
       vec2 veil=groundShower(site-cameraPosition);
@@ -350,12 +375,13 @@ export function createValley(scene,sky,gpuMaterial,renderer,gpuPass,plant,profil
   function add(name,geometry,defines){
     const material=gpuMaterial?gpuMaterial(fragmentShader,u,defines):new T.ShaderMaterial({vertexShader,fragmentShader,uniforms:u,defines,side:T.DoubleSide});
     const mesh=new T.Mesh(geometry,material);
-    mesh.name=name;mesh.frustumCulled=false;group.add(mesh);
+    mesh.name=name;mesh.frustumCulled=!!defines.STONE;group.add(mesh);
   }
   add(profile?'Highland meadow':'Watershed',profile?.geometry??relief(),profile?{HIGHLANDS:1}:{});
   if(!profile)add('Reservoir',new T.PlaneGeometry(2970,3290).rotateX(-Math.PI*.5).translate(0,lake,-630),{WATER:1});
   add('Far stand',far,{FIR:1});
   add('Near stand',near,{FIR:1});
+  if(profile?.rocks)for(const rock of profile.rocks)add('GeoloJS Highlands stone',rock,{HIGHLANDS:1,STONE:1});
   if(profile?.grass)for(const grass of profile.grass){
     const {species,lod,flower}=grass.userData;
     add('Meadow '+species+' '+lod,grass,flower?{HIGHLANDS:1,GRASS:1,FLOWER:1}:{HIGHLANDS:1,GRASS:1});

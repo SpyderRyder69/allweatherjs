@@ -39,14 +39,14 @@ export function meadowWindTarget(s){
   const strength=Math.hypot(s.windX,s.windZ),scale=strength>1.8?1.8/strength:1;
   return [s.windX*scale,s.windZ*scale];
 }
-export function createNativeMeadow(groundAt,native,light='sunset'){
+export function createNativeMeadow(groundAt,native,light='sunset',rockMask=()=>1){
   // Classic WebGLRenderer is not WebGPURenderer with its WebGL backend.
   // Do not substitute createTurf or baked vegetation for the native field.
   if(!native)return null;
   const {x,z}=wildMeadowPlot;
   const field=createGrass({...wildMeadowOptions,
     heightAt:(localX,localZ)=>groundAt(localX+x,localZ+z),
-    densityAt:meadowDensityAt
+    densityAt:(localX,localZ)=>meadowDensityAt(localX,localZ)*rockMask(localX+x,localZ+z)
   });
   field.group.position.set(x,0,z);
   field.setGrowthNode(null);
