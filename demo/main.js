@@ -293,7 +293,7 @@ async function selectView(next,level,restore=false){
           renderer.isWebGPURenderer?import('./lens-gpu.js'):null,highlands?null:makeMaterials(renderer)]);
         const profile=highlands?await import('./highlands.js'):null;
         if(ticket!==revision)return;
-        candidate=createValley(scene,sky,native?.valleyMaterial,renderer,post?.gpuMaterial,plant,profile?.createHighlandProfile(!!renderer.isWebGPURenderer));
+        candidate=createValley(scene,sky,native?.valleyMaterial,renderer,post?.gpuMaterial,plant,profile?.createHighlandProfile(!!renderer.isWebGPURenderer,search.get('meadowLight')??'sunset'));
       }
     }
     if(ticket!==revision){candidate?.dispose();return}

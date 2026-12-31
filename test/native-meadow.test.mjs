@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {PerspectiveCamera,Vector3,Color} from 'three';
-import {createNativeMeadow,wildMeadowPlot,wildMeadowOptions,wildMeadowLight,meadowWindTarget,inWildMeadowPlot} from '../demo/native-meadow.js';
+import {createNativeMeadow,wildMeadowPlot,wildMeadowOptions,wildMeadowLights,meadowWindTarget,inWildMeadowPlot} from '../demo/native-meadow.js';
 
 test('non-grass Highlands shaders exactly match the original specialized ground material',()=>{
   const code=readFileSync(new URL('../demo/valley.js',import.meta.url),'utf8');
@@ -43,7 +43,7 @@ test('native WeedsJS grass is constructed with fixed terrain roots and weather s
 
 test('Wild Meadow reference uses original lab defaults and no classic substitute',()=>{
   assert.deepEqual(wildMeadowOptions,{style:0,seed:713,quality:1,density:1,clumping:.66,patchSize:2.65,clumpSize:.46,heightVariation:.46,extent:7.5,distance:22,castShadow:false});
-  assert.equal(wildMeadowLight.ambient,1.94);assert.equal(wildMeadowLight.power,4.55);
+  assert.equal(wildMeadowLights.sunset.power,4.15); assert.equal(wildMeadowLights.cloud.ambient,3.35); assert.equal(wildMeadowLights.noon.ambient,1.94);assert.equal(wildMeadowLights.noon.power,4.55);
   assert.deepEqual(meadowWindTarget({windX:.63,windZ:0}),[.63,0]);
   assert.ok(Math.abs(Math.hypot(...meadowWindTarget({windX:4,windZ:-7}))-1.8)<1e-9);
   assert.equal(createNativeMeadow(()=>0,false),null);

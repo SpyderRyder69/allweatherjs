@@ -10,8 +10,11 @@ export const wildMeadowOptions=Object.freeze({style:0,seed:713,quality:1,
   density:1,clumping:grassProfiles.meadow.clumping,patchSize:2.65,
   clumpSize:.46,heightVariation:grassProfiles.meadow.heightVariation,
   extent:wildMeadowPlot.extent,distance:22,castShadow:false});
-export const wildMeadowLight=Object.freeze({sky:0xcdeaff,soil:0xffe6b5,
-  ambient:1.94,sun:0xfff0d4,power:4.55,direction:Object.freeze([-.74,1.08,-.24])});
+export const wildMeadowLights=Object.freeze({
+  sunset:Object.freeze({sky:0xafceff,soil:0xd9bfaf,ambient:1.78,sun:0xffce88,power:4.15,direction:Object.freeze([.118,.17,-1])}),
+  noon:Object.freeze({sky:0xcdeaff,soil:0xffe6b5,ambient:1.94,sun:0xfff0d4,power:4.55,direction:Object.freeze([-.74,1.08,-.24])}),
+  cloud:Object.freeze({sky:0xdde9ff,soil:0xb6b9b1,ambient:3.35,sun:0xf5f9ff,power:.42,direction:Object.freeze([.28,.92,-.32])})
+});
 export function inWildMeadowPlot(x,z){
   return Math.max(Math.abs(x-wildMeadowPlot.x),Math.abs(z-wildMeadowPlot.z))<=wildMeadowPlot.extent;
 }
@@ -21,7 +24,7 @@ export function meadowWindTarget(s){
   const strength=Math.hypot(s.windX,s.windZ),scale=strength>1.8?1.8/strength:1;
   return [s.windX*scale,s.windZ*scale];
 }
-export function createNativeMeadow(groundAt,native){
+export function createNativeMeadow(groundAt,native,light='sunset'){
   // Classic WebGLRenderer is not WebGPURenderer with its WebGL backend.
   // Do not substitute createTurf or baked vegetation for the native field.
   if(!native)return null;
@@ -36,7 +39,7 @@ export function createNativeMeadow(groundAt,native){
   field.setGrowth(1,.045);
   field.setHeight(grassProfiles.meadow.height);
   field.setConditions({wetness:0,drought:0,maturity:.5});
-  const p=wildMeadowLight,skyLight=new HemisphereLight(p.sky,p.soil,p.ambient);
+  const p=Object.hasOwn(wildMeadowLights,light)?wildMeadowLights[light]:wildMeadowLights.sunset,skyLight=new HemisphereLight(p.sky,p.soil,p.ambient);
   const sun=new DirectionalLight(p.sun,p.power);
   sun.position.fromArray(p.direction).normalize().multiplyScalar(88);
   // Lab High doesn't enable the meadow shadow map.
