@@ -1,6 +1,7 @@
 // Original Highland meadow profile for the existing AllWeatherJS landscape owner.
 import {relief,firs} from './terrain.js';
 import {meadowGrass} from './meadow.js';
+import {createNativeMeadow} from './native-meadow.js';
 
 const TAU=2*Math.PI, slices=384, rows=215;
 const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
@@ -78,7 +79,8 @@ export function createHighlandProfile(){
   const geometry=relief(highlandHeight,slices,rows,0),groundAt=meshGround(geometry);
   const forest=(x,z,d)=>d>115&&noise(x,z,180)*.67+noise(x,z,38)*.33>.57;
   return {
-    geometry,groundAt,grass:meadowGrass(groundAt),
+    geometry,groundAt,grass:meadowGrass(groundAt,true),
+    createGrassLayer:native=>createNativeMeadow(groundAt,native),
     far:firs(true,{heightAt:groundAt,count:32000,filter:forest}),
     near:firs(false,{heightAt:groundAt,count:1400,filter:forest}),
     highlands:true

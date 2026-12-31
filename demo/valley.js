@@ -360,6 +360,8 @@ export function createValley(scene,sky,gpuMaterial,renderer,gpuPass,plant,profil
     const {species,lod,flower}=grass.userData;
     add('Meadow '+species+' '+lod,grass,flower?{HIGHLANDS:1,GRASS:1,FLOWER:1}:{HIGHLANDS:1,GRASS:1});
   }
+  const grassLayer=profile?.createGrassLayer?.(!!renderer.isWebGPURenderer);
+  if(grassLayer)group.add(grassLayer.group);
   return {
     groundAt,
     highlands:!!profile,
@@ -401,6 +403,7 @@ export function createValley(scene,sky,gpuMaterial,renderer,gpuPass,plant,profil
         u.power.value+=.3*s.moonlight;
         u.beam.value.setRGB(.34,.54,.99);
       }
+      grassLayer?.update(s,camera,theme);
     },
     get surface(){
       film??=seasonLight(renderer,gpuPass);
@@ -412,7 +415,7 @@ export function createValley(scene,sky,gpuMaterial,renderer,gpuPass,plant,profil
       film.render(scene,camera,state,theme);
     },
     dispose(){
-      film?.dispose();banks?.dispose();tree?.dispose();
+      film?.dispose();banks?.dispose();tree?.dispose();grassLayer?.dispose();
       group.removeFromParent();firAtlas.dispose();stands.dispose();
       for(const m of group.children){m.geometry.dispose();m.material.dispose()}
     }

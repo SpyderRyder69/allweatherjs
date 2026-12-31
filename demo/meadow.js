@@ -63,7 +63,7 @@ function batch(groundAt,species,lod,points,flower=false){
   g.userData={species,lod,flower,source:'WeedsJS 0.24.1'};
   return g;
 }
-export function meadowGrass(groundAt){
+export function meadowGrass(groundAt,flowersOnly=false){
   const bands={near:[],mid:[],far:[]},flowers={oxeyeDaisy:[],cornflower:[]};
   // Bounded, progressive distribution: denser in the first few metres and
   // thinner over distant ground. Exactly one LOD for each permanent root.
@@ -87,7 +87,7 @@ export function meadowGrass(groundAt){
     }
   }
   return [
-    ...Object.entries(bands).map(([lod,points])=>batch(groundAt,'meadow',lod,points)),
+    ...(flowersOnly?[]:Object.entries(bands).map(([lod,points])=>batch(groundAt,'meadow',lod,points))),
     ...Object.entries(flowers).map(([species,points])=>batch(groundAt,species,'far',points,true))
   ];
 }
