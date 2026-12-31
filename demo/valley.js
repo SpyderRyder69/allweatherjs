@@ -11,6 +11,7 @@ import {soakedAir} from '../src/clouds/curtain.js';
 import {createMistBanks} from '../src/mist.js';
 import {highlandLightGLSL} from './highland-light-shader.js';
 import {createPhotonRig,updatePhotonRig,photonWaterWeather} from './photon.js';
+import {createDetailTexture,materialDetailGLSL} from './material-detail.js';
 
 // Pressure reaches each crown after the light. The short, damped motion is
 // evaluated from the strike age, so seeking and pausing have the same pose.
@@ -146,6 +147,7 @@ ${airShafts}
 ${highlandLightGLSL}
   uniform float photonEnabled;
   uniform vec3 photonSun,photonSky,photonGround,photonAir;
+  ${materialDetailGLSL}
 #endif
 #ifdef WATER
 #else
@@ -372,6 +374,58 @@ void main(){
       if(photonEnabled>.5){
         // Shared linear irradiance: oriented diffuse sky and ground bounce,
         // direct sunlight at actual incidence, leaf transmission only.
+        float roughness=.87;
+        float materialFade=0.;
+        vec3 materialF0=vec3(.038);
+        if(materialEnabled>.5){
+          #ifdef STONE
+            materialFade=1.-smoothstep(10.,42.,d);
+            if(materialFade>.001){
+              // World-anchored triplanar mineral structure, no UV seams.
+              vec3 w=abs(N);w*=w;w*=w;w/=max(.001,w.x+w.y+w.z);
+              float lod=materialLod(d,abs(dot(N,ray)),.24);
+              vec4 mx=textureLod(materialTile,site.yz*.79,lod);
+              vec4 my=textureLod(materialTile,site.xz*.79+vec2(.23,.57),lod);
+              vec4 mz=textureLod(materialTile,site.xy*.79+vec2(.62,.31),lod);
+              vec4 grains=mx*w.x+my*w.y+mz*w.z;
+              vec3 grad=vec3(0.,mx.r-.5,mx.g-.5)*w.x+
+                vec3(my.r-.5,0.,my.g-.5)*w.y+vec3(mz.r-.5,mz.g-.5,0.)*w.z;
+              grad-=N*dot(N,grad);
+              N=normalize(N-grad*1.65*materialFade*(1.-cap*.88));
+              float mineral=grains.b;
+              vec3 tint=mix(vec3(.68,.69,.65),vec3(1.32,1.26,1.12),smoothstep(.25,.76,mineral));
+              albedo*=mix(vec3(1.),tint,materialFade);
+              roughness=mix(.85,mix(.58,.91,grains.a),materialFade);
+              materialF0=mineralF0(albedo);
+            }
+          #else
+            #ifdef HIGHLANDS
+              #ifdef GRASS
+                // Thick roots retain diffuse light, exposed blades transmit.
+                albedo*=mix(vec3(.92,.96,.89),vec3(1.04,1.02,.96),smoothstep(.2,.8,detail));
+              #else
+                materialFade=1.-smoothstep(11.,52.,d);
+                if(materialFade>.001){
+                  vec4 grain=textureLod(materialTile,site.xz*.43,materialLod(d,abs(dot(N,ray)),.15));
+                  vec3 grad=vec3(grain.r-.5,0.,grain.g-.5);
+                  grad-=N*dot(N,grad);
+                  N=normalize(N-grad*.95*materialFade*(1.-cap*.9));
+                  float exposed=smoothstep(.51,.76,.48*grain.b+.3*tussock+.22*patches);
+                  vec3 earth=mix(vec3(.048,.035,.021),vec3(.115,.085,.052),grain.b);
+                  albedo=mix(albedo,earth,exposed*materialFade*.53*(1.-rock));
+                  albedo*=1.+(grain.b-.5)*.52*materialFade;
+                  roughness=mix(.88,.69+.23*grain.a,materialFade);
+                }
+              #endif
+            #endif
+            #ifdef FIR
+              // Use the original needle atlas as an inexpensive crown cavity term.
+              float needles=smoothstep(.18,.84,crown);
+              photonAO*=mix(.74,1.,needles);
+              albedo*=mix(vec3(.86,.9,.85),vec3(1.07,1.04,.96),needles);
+            #endif
+          #endif
+        }
         float up=clamp(N.y*.5+.5,0.,1.);
         vec3 indirect=mix(photonGround,photonSky,up)*photonAO;
         float incidence=max(0.,dot(N,sun));
@@ -380,6 +434,7 @@ void main(){
           float leafExposure=smoothstep(.24,.9,crown);
           incidence=mix(incidence,clamp(dot(N,sun)*.64+.36,0.,1.),.43);
           scatter=.24*pow(forward,4.)*leafExposure*(1.-facing);
+          if(materialEnabled>.5)scatter*=mix(.72,1.24,leafExposure);
           float leafLuma=dot(albedo,vec3(.2126,.7152,.0722));
           albedo=mix(vec3(leafLuma),albedo,.73);
         #endif
@@ -399,7 +454,13 @@ void main(){
         col+=diffuse*directBeam*scatter*vec3(1.11,1.,.72);
         #ifdef STONE
           float nh=max(0.,dot(reflect(ray,N),sun));
-          col+=directBeam*wet*pow(nh,36.)*.09*(1.-cap)*incidence;
+          if(materialEnabled>.5){
+            float r=mix(roughness,.36,wet*.76)*(1.-cap)+cap*.87;
+            float fresnel=pow(1.-max(0.,dot(normalize(-ray+sun+vec3(.00001)),-ray)),5.);
+            vec3 F=mix(materialF0,vec3(1.),fresnel);
+            col+=directBeam*F*mineralSpec(N,-ray,sun,r)*(1.-cap)*materialFade;
+            col+=directBeam*wet*pow(nh,36.)*.09*(1.-cap)*incidence*(1.-materialFade);
+          }else col+=directBeam*wet*pow(nh,36.)*.09*(1.-cap)*incidence;
         #endif
       }else{
         col*=mix(skyFill,1.,thick*power);
@@ -499,6 +560,8 @@ export function createValley(scene,sky,gpuMaterial,renderer,gpuPass,plant,profil
   const far=profile?.far??firs(true),near=profile?.near??firs(),stands=treeCover(near,far);
   const lighting=profile?.createLight?.();
   if(lighting){lighting.enabled=true;lighting.photon=true;lighting.photonRig=createPhotonRig()}
+  const detailTexture=lighting?createDetailTexture():null;
+  if(lighting)lighting.material=true;
   const waterState={};
   let baselineFilm=false;
   const groundAt=profile?.groundAt??((x,z)=>Math.max(ridge(x,z),lake));
@@ -511,7 +574,7 @@ export function createValley(scene,sky,gpuMaterial,renderer,gpuPass,plant,profil
     beam:uniform(new T.Color()),horizon:uniform(new T.Color())};
   if(lighting)Object.assign(u,{lightEnabled:uniform(1),lightDirect:uniform(1),lightDebug:uniform(0),shadowEnabled:uniform(1),solarField:uniform(lighting.solar.texture),highlandField:uniform(lighting.field),rockContact:uniform(lighting.contact.texture),rockCentre:uniform(lighting.contact.centre)});
   if(lighting)Object.assign(u,{photonEnabled:uniform(1),photonSun:uniform(lighting.photonRig.sun),
-    photonSky:uniform(lighting.photonRig.sky),photonGround:uniform(lighting.photonRig.ground),photonAir:uniform(lighting.photonRig.air)});
+    photonSky:uniform(lighting.photonRig.sky),photonGround:uniform(lighting.photonRig.ground),photonAir:uniform(lighting.photonRig.air),materialEnabled:uniform(1),materialTile:uniform(detailTexture)});
   const group=new T.Group();
   const tree=profile?undefined:plant&&frameTree(group,u,plant);
   scene.add(group);
@@ -548,6 +611,7 @@ export function createValley(scene,sky,gpuMaterial,renderer,gpuPass,plant,profil
   }
   return {
     groundAt,setFlight,
+    setMaterial(enabled){if(lighting){lighting.material=enabled;u.materialEnabled.value=enabled?1:0}},
     setPhoton(enabled){if(lighting){lighting.photon=enabled;u.photonEnabled.value=enabled?1:0}},
     setLighting(enabled){if(lighting){lighting.enabled=enabled;u.lightEnabled.value=enabled?1:0}},
     setShadowMode(mode){if(lighting){lighting.debug=mode==='debug';lighting.shadowEnabled=mode!=='off';if(lighting.shadowEnabled){lighting.enabled=true;u.lightEnabled.value=1}u.lightDebug.value=lighting.debug?1:0;u.shadowEnabled.value=lighting.shadowEnabled?1:0}},
@@ -635,7 +699,7 @@ export function createValley(scene,sky,gpuMaterial,renderer,gpuPass,plant,profil
       }finally{renderer.toneMapping=tone;renderer.toneMappingExposure=exposure}
     },
     dispose(){
-      setFlight(false);lighting?.dispose();water?.dispose();film?.dispose();banks?.dispose();tree?.dispose();grassLayer?.dispose();
+      setFlight(false);detailTexture?.dispose();lighting?.dispose();water?.dispose();film?.dispose();banks?.dispose();tree?.dispose();grassLayer?.dispose();
       group.removeFromParent();firAtlas.dispose();stands.dispose();
       for(const m of group.children){m.geometry.dispose();m.material.dispose()}
     }

@@ -59,7 +59,7 @@ let home=homeYaw(),tilt=homePitch();
 let quality=options.quality,playing=initialPlaying(search,quiet),rate=1,dirty=true;
 let audio,context,active=false;
 let renderer,sky,precipitation,valley,woodland,view,flight;
-let revision=0,disposed=false,shadowMode=['off','debug'].includes(search.get('shadow'))?search.get('shadow'):'on',photonEnabled=search.get('photon')!=='before';
+let revision=0,disposed=false,shadowMode=['off','debug'].includes(search.get('shadow'))?search.get('shadow'):'on',photonEnabled=search.get('photon')!=='before',materialEnabled=search.get('material')!=='before';
 const scene=new T.Scene();
 const camera=new T.PerspectiveCamera(52,1,.08,40000);
 const right=new T.Vector3();
@@ -73,6 +73,9 @@ function shadowButton(){
   indicator($('light-compare'),photonEnabled);
   $('light-compare').textContent=photonEnabled?'Photon: After':'Photon: Before';
   canvas.dataset.photon=photonEnabled?'after':'before';
+  indicator($('material-compare'),materialEnabled);
+  $('material-compare').textContent=materialEnabled?'Material: After':'Material: Before';
+  canvas.dataset.material=materialEnabled?'after':'before';
   canvas.dataset.shadowMode=shadowMode;
 }
 function indicator(element,value){
@@ -236,6 +239,7 @@ function share(){
   else{params.delete('play');params.set('paused','')}
   if(view==='highlands'&&shadowMode!=='on')params.set('shadow',shadowMode);else params.delete('shadow');
   if(view==='highlands'&&!photonEnabled)params.set('photon','before');else params.delete('photon');
+  if(view==='highlands'&&!materialEnabled)params.set('material','before');else params.delete('material');
   if(search.has('quality')||quality!==options.quality)params.set('quality',quality);
   else params.delete('quality');
   for(const id of [...channels,'snow'])params.delete(id);
@@ -339,8 +343,9 @@ async function selectView(next,level,restore=false){
     meadowStatus.hidden=!highlands;
     $('flight-launch').hidden=!highlands||!!flight?.active;
     $('light-compare').hidden=!highlands;
+    $('material-compare').hidden=!highlands;
     $('shadow-debug').hidden=!highlands;
-    if(highlands){valley.setPhoton(photonEnabled);valley.setShadowMode(shadowMode);shadowButton()}
+    if(highlands){valley.setMaterial(materialEnabled);valley.setPhoton(photonEnabled);valley.setShadowMode(shadowMode);shadowButton()}
     meadowStatus.textContent=renderer.isWebGPURenderer
       ?'WebGPU · Wild Meadow (native) · shadow shader WGSL'
       :'WebGL 2 classic · shadow shader GLSL';
@@ -406,6 +411,10 @@ function bind(){
     if(view!=='highlands')return;
     photonEnabled=!photonEnabled;
     valley.setPhoton(photonEnabled);shadowButton();change();share();
+  };
+  $('material-compare').onclick=()=>{
+    if(view!=='highlands')return;
+    materialEnabled=!materialEnabled;valley.setMaterial(materialEnabled);shadowButton();change();share();
   };
   connect('banks',group=>{
     const next=group==='skies';

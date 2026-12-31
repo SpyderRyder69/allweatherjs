@@ -67,11 +67,11 @@ export function createNativeMeadow(groundAt,native,light='sunset',rockMask=()=>1
   // Lab High doesn't enable the meadow shadow map.
   field.group.add(skyLight,sun,sun.target);
   let wind,last;
-  const enabled=uniform(0),direct=uniform(1),debug=uniform(0),photon=uniform(0),patched=new WeakSet();
+  const enabled=uniform(0),direct=uniform(1),debug=uniform(0),photon=uniform(0),material=uniform(0),patched=new WeakSet();
   function applyLighting(s,rig){
     if(!rig)return;
     enabled.value=rig.enabled?1:0;direct.value=rig.direct*(rig.shadowEnabled||rig.debug?1:0);debug.value=rig.debug?1:0;
-    photon.value=rig.photon?1:0;
+    photon.value=rig.photon?1:0;material.value=rig.photon&&rig.material?1:0;
     // The fields' native light objects remain; only their irradiance changes.
     if(rig.photon){
       sun.position.set(s.sun.x,s.sun.y,s.sun.z).multiplyScalar(88);
@@ -110,13 +110,16 @@ export function createNativeMeadow(groundAt,native,light='sunset',rockMask=()=>1
       const photometric=mix(neutral,pigment,.94)
         .mul(mix(vec3(.83),vec3(.69,.93,.71),fresh))
         .mul(mix(.66,1,tip)).mul(max(contact,tree).mul(.46).oneMinus());
-      mat.colorNode=mix(legacy,photometric,photon);
+      // No new texture or geometry: the native local blade height and pigment
+      // distinguish opaque bases from translucent living tips.
+      const surface=photometric.mul(mix(vec3(1),mix(vec3(.86,.92,.81),vec3(1.045,1.035,.98),tip),material));
+      mat.colorNode=mix(legacy,surface,photon);
       const f=mat.fieldNode;
       mat.fieldNode=vec4(mix(f.rgb,vec3(shade.oneMinus()),debug),mix(f.a,1,debug));
       const optics=mat.opticsNode;
       // Native LeafLighting uses optics.y for direct-beam exposure.
       // Leave its indirect term alone, including in the shade.
-      mat.opticsNode=vec4(optics.x.mul(mix(1,mix(1,1.24,tip),enabled.mul(photon.oneMinus()))).saturate(),
+      mat.opticsNode=vec4(optics.x.mul(mix(1,mix(1,1.24,tip),enabled.mul(photon.oneMinus()))).mul(mix(1,mix(.77,1.19,tip),material)).saturate(),
         optics.y.mul(mix(1,shade.oneMinus(),photon)),optics.zw);
       mat.needsUpdate=true;
     }
