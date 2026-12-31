@@ -3,6 +3,7 @@ import {relief,firs} from './terrain.js';
 import {meadowGrass} from './meadow.js';
 import {createNativeMeadow,inWildMeadowPlot} from './native-meadow.js';
 import {createHighlandStone} from './highland-stone.js';
+import {createHighlandLake,lakeTerrainHeight} from './highland-lake.js';
 
 const TAU=2*Math.PI, slices=384, rows=215;
 const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
@@ -36,7 +37,7 @@ export function highlandHeight(x,z){
 
 // The radial mesh is triangulated; analytic noise alone would disagree with
 // the coarse distant triangles. Query the very same Float32 mesh triangles.
-export function meshGround(geometry){
+export function meshGround(geometry,heightAt=highlandHeight){
   const p=geometry.attributes.position.array,step=TAU/slices;
   const at=(i,j)=>3*(j*slices+(i+slices)%slices);
   const triangle=(a,b,c,x,z)=>{
@@ -52,7 +53,7 @@ export function meshGround(geometry){
     const a=(Math.atan2(x,z)+TAU)%TAU,i=Math.floor(a/step),delta=a-i*step;
     const radial=d*(Math.sin(step-delta)+Math.sin(delta))/Math.sin(step);
     const row=Math.floor(Math.log1p(radial/10)/.034);
-    if(row>=rows)return highlandHeight(x,z);
+    if(row>=rows)return heightAt(x,z);
     // Adjacent cells cover floating-point roundoff at ring boundaries.
     for(const j of [row,row-1,row+1]){
       if(j<0||j>=rows)continue;
@@ -60,19 +61,21 @@ export function meshGround(geometry){
       const y=triangle(a,b,c,x,z)??triangle(c,e,a,x,z);
       if(y!==undefined)return y;
     }
-    return highlandHeight(x,z);
+    return heightAt(x,z);
   };
 }
 
 export function createHighlandProfile(native=false,light='sunset'){
-  const geometry=relief(highlandHeight,slices,rows,0),groundAt=meshGround(geometry);
+  const heightAt=(x,z)=>lakeTerrainHeight(highlandHeight(x,z),x,z);
+  const geometry=relief(heightAt,slices,rows,0),bedAt=meshGround(geometry,heightAt);
+  const lake=createHighlandLake(bedAt),groundAt=lake.groundAt;
   const stone=createHighlandStone(geometry);
   const forest=(x,z,d)=>d>115&&noise(x,z,180)*.67+noise(x,z,38)*.33>.57;
   return {
-    geometry,groundAt,rocks:stone.rocks,stone,grass:meadowGrass(groundAt,true,(x,z)=>(!native||!inWildMeadowPlot(x,z))&&stone.mask(x,z)===1),
-    createGrassLayer:native=>createNativeMeadow(groundAt,native,light,stone.mask),
-    far:firs(true,{heightAt:groundAt,count:32000,filter:forest}),
-    near:firs(false,{heightAt:groundAt,count:1400,filter:forest}),
+    geometry,bedAt,groundAt,lake,rocks:stone.rocks,stone,grass:meadowGrass(bedAt,true,(x,z)=>(!native||!inWildMeadowPlot(x,z))&&stone.mask(x,z)===1&&lake.mask(x,z)===1),
+    createGrassLayer:native=>createNativeMeadow(bedAt,native,light,(x,z)=>stone.mask(x,z)*lake.mask(x,z)),
+    far:firs(true,{heightAt:bedAt,count:32000,filter:forest}),
+    near:firs(false,{heightAt:bedAt,count:1400,filter:forest}),
     highlands:true
   };
 }

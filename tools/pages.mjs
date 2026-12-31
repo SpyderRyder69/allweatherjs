@@ -3,7 +3,7 @@ import {copyFile,readFile,writeFile} from 'node:fs/promises';
 // The films are served on demand, outside the runtime package.
 const root=new URL('../',import.meta.url);
 const file=name=>new URL(name,root);
-const notices=await Promise.all(['LICENSE','node_modules/three/LICENSE','node_modules/weedsjs/LICENSE','node_modules/geolojs/LICENSE'].map(name=>readFile(file(name))));
+const notices=await Promise.all(['LICENSE','node_modules/three/LICENSE','node_modules/weedsjs/LICENSE','node_modules/geolojs/LICENSE','node_modules/wateryjs/LICENSE'].map(name=>readFile(file(name))));
 await Promise.all([
   writeFile(file('dist/.nojekyll'),''),
   writeFile(file('dist/LICENSE.txt'),Buffer.concat(notices)),

@@ -294,6 +294,7 @@ async function selectView(next,level,restore=false){
         const profile=highlands?await import('./highlands.js'):null;
         if(ticket!==revision)return;
         candidate=createValley(scene,sky,native?.valleyMaterial,renderer,post?.gpuMaterial,plant,profile?.createHighlandProfile(!!renderer.isWebGPURenderer,search.get('meadowLight')??'sunset'));
+        if(highlands)await candidate.initWater();
       }
     }
     if(ticket!==revision){candidate?.dispose();return}

@@ -103,7 +103,7 @@ export function seasonLight(renderer,factory){
   material.name='Seasons · colour';
   const quad=new Mesh(new PlaneGeometry(2,2),material);
   scene.add(quad);
-  function render(world,camera,s,theme){
+  function render(world,camera,s,theme,water){
     renderer.getDrawingBufferSize(size);
     target.setSize(size.x,size.y);texel.set(1/size.x,1/size.y);
     calendar.set(theme?s.season:-1,s.sunset,Math.max(s.rain,s.charge*.73),s.night);
@@ -113,7 +113,7 @@ export function seasonLight(renderer,factory){
     const p=camera.projectionMatrix.elements;
     toRay.setFromMatrix4(camera.matrixWorld).multiply(screen.set(1/p[0],0,p[8]/p[0],0,1/p[5],p[9]/p[5],0,0,-1));
     const dst=renderer.getRenderTarget();
-    try{renderer.setRenderTarget(target);renderer.render(world,camera)}
+    try{renderer.setRenderTarget(target);if(water)water.render(world,camera,s.time,target);else renderer.render(world,camera)}
     finally{renderer.setRenderTarget(dst)}
     renderer.render(scene,eye);
   }

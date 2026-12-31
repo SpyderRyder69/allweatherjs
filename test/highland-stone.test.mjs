@@ -7,7 +7,7 @@ import {stonePlan,stoneReach} from '../demo/highland-stone.js';
 import {wildMeadowPlot} from '../demo/native-meadow.js';
 
 test('GeoloJS Highland rock batches have native pigments, deterministic placement and bounded near-only detail',()=>{
-  const {stone,groundAt,geometry,far,near,grass}=createHighlandProfile(true);
+  const {stone,bedAt,geometry,far,near,grass}=createHighlandProfile(true);
   const plan=stonePlan();
   assert.equal(plan.length,28);
   assert.equal(stone.objects.length,plan.length);
@@ -31,7 +31,7 @@ test('GeoloJS Highland rock batches have native pigments, deterministic placemen
   for(const range of rock.userData.ranges??[]){
     let below=0,above=0;
     for(let i=range.vertex;i<range.vertex+range.vertices;i++){
-      const delta=positions.getY(i)-groundAt(positions.getX(i),positions.getZ(i));
+      const delta=positions.getY(i)-bedAt(positions.getX(i),positions.getZ(i));
       if(delta<-.005)below++;
       if(delta>.005)above++;
     }

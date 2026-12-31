@@ -51,6 +51,7 @@
   },
   "dependencies": {
     "geolojs": "https://codeload.github.com/maxliebscher/GeoloJS/tar.gz/c81ae8376453109b4385924895553286deade3d0",
+    "wateryjs": "https://codeload.github.com/maxliebscher/WateryJS/tar.gz/261a222c1081470728bddf5477238c5c5dfbe703",
     "weedsjs": "https://codeload.github.com/maxliebscher/WeedsJS/tar.gz/5f4d733381b2a1b31ca0ab436f7102cdd41bae14"
   }
 }

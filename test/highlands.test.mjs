@@ -13,8 +13,8 @@ test('Highlands links and defaults use the wide landscape settings',()=>{
   assert.equal(read('view=leaf').preset,'rain');
 });
 
-test('Highlands groundAt matches rendered mesh triangles and stays below terrain budget',()=>{
-  const profile=createHighlandProfile(),{geometry,groundAt,near,far}=profile;
+test('Highlands bedAt matches rendered mesh triangles and stays below terrain budget',()=>{
+  const profile=createHighlandProfile(),{geometry,bedAt,near,far}=profile;
   assert.ok(geometry.index.count/3<303580);
   assert.ok(near.instanceCount+far.instanceCount<40000);
   const mesh=new Mesh(geometry,new MeshBasicMaterial({side:DoubleSide}));
@@ -25,17 +25,17 @@ test('Highlands groundAt matches rendered mesh triangles and stays below terrain
     ray.ray.origin.set(x,2000,z);
     const hit=ray.intersectObject(mesh)[0];
     assert.ok(hit,'missing surface at '+d);
-    assert.ok(Math.abs(hit.point.y-groundAt(x,z))<.001,'surface mismatch at '+d);
+    assert.ok(Math.abs(hit.point.y-bedAt(x,z))<.001,'surface mismatch at '+d);
   }
   assert.ok(profile.grass.reduce((sum,g)=>sum+g.instanceCount,0)<8500);
   for(const g of [near,far]){
     const roots=g.attributes.root.array;
-    for(let i=0;i<roots.length;i+=4)assert.ok(Math.abs(roots[i+1]+roots[i+3]*.05-groundAt(roots[i],roots[i+2]))<.003);
+    for(let i=0;i<roots.length;i+=4)assert.ok(Math.abs(roots[i+1]+roots[i+3]*.05-bedAt(roots[i],roots[i+2]))<.003);
     g.dispose();
   }
   for(const grass of profile.grass){
     const roots=grass.attributes.root.array;
-    for(let i=0;i<roots.length;i+=4)assert.ok(Math.abs(roots[i+1]+.015-groundAt(roots[i],roots[i+2]))<.003);
+    for(let i=0;i<roots.length;i+=4)assert.ok(Math.abs(roots[i+1]+.015-bedAt(roots[i],roots[i+2]))<.003);
     grass.dispose();
   }
   geometry.dispose();mesh.material.dispose();

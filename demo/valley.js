@@ -358,7 +358,7 @@ void main(){
 
 const uniform=value=>({value});
 export function createValley(scene,sky,gpuMaterial,renderer,gpuPass,plant,profile){
-  let film,banks;
+  let film,banks,water;
   const firAtlas=needles();
   const far=profile?.far??firs(true),near=profile?.near??firs(),stands=treeCover(near,far);
   const groundAt=profile?.groundAt??((x,z)=>Math.max(ridge(x,z),lake));
@@ -390,6 +390,12 @@ export function createValley(scene,sky,gpuMaterial,renderer,gpuPass,plant,profil
   if(grassLayer)group.add(grassLayer.group);
   return {
     groundAt,
+    async initWater(){
+      if(!profile?.lake)return;
+      group.visible=false;
+      try{water=await profile.lake.createWater(renderer)}
+      finally{group.visible=true}
+    },
     highlands:!!profile,
     nativeMeadow:!!grassLayer,
     place(theme,camera,yaw,level){tree?.frame(theme,camera,yaw,level)},
@@ -431,18 +437,19 @@ export function createValley(scene,sky,gpuMaterial,renderer,gpuPass,plant,profil
         u.beam.value.setRGB(.34,.54,.99);
       }
       grassLayer?.update(s,camera,theme);
+      water?.weather(s);
     },
     get surface(){
       film??=seasonLight(renderer,gpuPass);
       return film.surface;
     },
     frame(camera,state,theme){
-      if(!theme&&!film)return renderer.render(scene,camera);
+      if(!theme&&!film)return water?water.render(scene,camera,state.time):renderer.render(scene,camera);
       film??=seasonLight(renderer,gpuPass);
-      film.render(scene,camera,state,theme);
+      film.render(scene,camera,state,theme,water);
     },
     dispose(){
-      film?.dispose();banks?.dispose();tree?.dispose();grassLayer?.dispose();
+      water?.dispose();film?.dispose();banks?.dispose();tree?.dispose();grassLayer?.dispose();
       group.removeFromParent();firAtlas.dispose();stands.dispose();
       for(const m of group.children){m.geometry.dispose();m.material.dispose()}
     }
