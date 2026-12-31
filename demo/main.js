@@ -7,6 +7,7 @@ import {createWeather,createWeatherSky,createPrecipitation,createWeatherSound,pr
   createSquall,createLightning,createStormFront} from '../src/index.js';
 import {moments,initialScene,viewLink} from './start.js';
 import {skies} from './skies.js';
+import {bindFlight} from './flight-controls.js';
 
 const $=id=>document.getElementById(id);
 let canvas=$('sky');
@@ -57,7 +58,7 @@ const homePitch=()=>shot()?.pitch??.19;
 let home=homeYaw(),tilt=homePitch();
 let quality=options.quality,playing=!quiet&&!search.has('paused'),rate=1,dirty=true;
 let audio,context,active=false;
-let renderer,sky,precipitation,valley,woodland,view;
+let renderer,sky,precipitation,valley,woodland,view,flight;
 let revision=0,disposed=false;
 const scene=new T.Scene();
 const camera=new T.PerspectiveCamera(52,1,.08,40000);
@@ -259,7 +260,7 @@ function size(place=false){
     if(place){
       camera.position.set(0,valley?.highlands?valley.groundAt(0,0)+(valley.nativeMeadow?1.05:3.2):plate?.eye??52,0);
       camera.rotation.set(pitch,yaw,0,'YXZ');
-    }else{
+    }else if(!flight?.active){
       camera.rotation.y+=yaw-home;
       camera.rotation.x+=pitch-tilt;
     }
@@ -274,6 +275,7 @@ function size(place=false){
 // Keep the old view usable during the lazy import. Only the last request
 // can take ownership of the camera, particles and render loop.
 async function selectView(next,level,restore=false){
+  if(flight?.active&&(next!=='highlands'||restore))flight.hide();
   const ticket=++revision,forest=next==='grove'||next==='leaf',highlands=next==='highlands';
   const replace=forest?(!woodland||level!==quality):(!valley||valley.highlands!==highlands);
   const place=restore||next!==view,leavingValley=replace&&!!valley;
@@ -324,6 +326,7 @@ async function selectView(next,level,restore=false){
     canvas.dataset.view=view;
     const meadowStatus=$('meadow-renderer');
     meadowStatus.hidden=!highlands;
+    $('flight-launch').hidden=!highlands||!!flight?.active;
     meadowStatus.textContent=renderer.isWebGPURenderer
       ?'WebGPU · Wild Meadow (native High)'
       :'WebGL 2 classic · Wild Meadow unavailable';
@@ -369,6 +372,7 @@ function bind(){
   cleanView.onclick=()=>{
     const hidden=!interfaceRoot.hidden;
     interfaceRoot.hidden=hidden;
+    if(hidden&&flight?.active)flight.clear();
     cleanView.setAttribute('aria-pressed',String(hidden));
     const label=hidden?'Show interface':'Hide interface';
     cleanView.setAttribute('aria-label',label);
@@ -471,10 +475,19 @@ function bind(){
     camera.rotation.x=T.MathUtils.clamp(camera.rotation.x+dy,-.66,1.43);
     change();
   }
+  flight=bindFlight({camera,groundAt:(x,z)=>valley.groundAt(x,z),change,look: (dx,dy)=>{
+      camera.rotation.y+=dx;
+      camera.rotation.x=T.MathUtils.clamp(camera.rotation.x+dy,-1.48,1.35);
+      camera.updateMatrixWorld();change();
+    },
+    enter(){if(view!=='highlands'||!valley)return false;panel(false);valley.setFlight(true);sky.invalidateHistory();previous=undefined;change();return true},
+    home(){size(true);sky.invalidateHistory();previous=undefined;change()},
+    exit(){valley?.setFlight(false);$('flight-launch').hidden=view!=='highlands';size(true);sky.invalidateHistory();previous=undefined;change()}
+  });
   let drag;
   canvas.addEventListener('pointerdown',e=>{
     panel(false);
-    if(!e.isPrimary)return;
+    if(flight?.active||!e.isPrimary)return;
     canvas.setPointerCapture(e.pointerId);
     drag={x:e.clientX,y:e.clientY};
   });
@@ -486,6 +499,7 @@ function bind(){
   });
   canvas.addEventListener('lostpointercapture',()=>{drag=undefined});
   window.addEventListener('keydown',e=>{
+    if(e.key==='Escape'&&flight?.active){flight.hide();return}
     if(e.key==='Escape'&&!interfaceRoot.hidden&&$('open').getAttribute('aria-expanded')==='true'){
       panel(false);$('open').focus();
     }
@@ -550,17 +564,19 @@ function draw(dt){
   dirty=false;
 }
 function animate(now){
-  if(document.hidden||disposed||(!dirty&&!playing)){previous=deadline=undefined;return}
+  if(document.hidden||disposed||(!dirty&&!playing&&!flight?.moving&&!valley?.flightPending)){previous=deadline=undefined;return}
   if(previous!==undefined&&now<deadline-.5)return;
   const dt=previous===undefined?0:Math.min(.1,(now-previous)*.001);
   const interval=1000/(compact&&quality!=='high'?30:60);
   deadline=previous===undefined||now-deadline>interval?now+interval:deadline+interval;
   previous=now;
+  flight?.update(dt);
   draw(playing?dt*rate:0);
 }
 function dispose(){
   if(disposed)return;
   disposed=true;revision++;
+  flight?.clear();
   renderer.setAnimationLoop(null);
   glass?.dispose();
   meter.dispose();
@@ -610,7 +626,7 @@ async function start(){
   renderer.setAnimationLoop(animate);
   if(import.meta.env.DEV&&search.has('inspect')){
     window.inspector={renderer,scene,sky,camera,get valley(){return valley},get woodland(){return woodland},
-      get view(){return view},get glass(){return glass},squall,get weather(){return weather},draw,pause,reset,dispose,
+      get view(){return view},get flight(){return flight},get glass(){return glass},squall,get weather(){return weather},draw,pause,reset,dispose,
       get precipitation(){return precipitation},get lightning(){return lightning},get audio(){return audio}};
   }
 }

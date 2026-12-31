@@ -13,6 +13,7 @@
   <link rel="icon" href="./demo/sky.svg" type="image/svg+xml">
   <title>AllWeatherJS</title>
   <link rel="stylesheet" href="./demo/controls.css">
+  <link rel="stylesheet" href="./demo/flight.css">
 </head>
 <body>
   <canvas id="sky" aria-label="Mountain valley with a live sky. Drag to look around." tabindex="0"></canvas>
@@ -289,6 +290,20 @@
         </button>
       </div>
     </div>
+    <button id="flight-launch" type="button" hidden>Fly</button>
+    <section id="flight-controls" aria-label="Highlands drone flight" hidden>
+      <div id="flight-look" aria-label="Drag to look"></div>
+      <div class="flight-toolbar"><button id="flight-home">Home</button><button id="flight-exit">Exit</button></div>
+      <div class="flight-gauges">
+        <div id="flight-speed-gauge" class="flight-gauge"><output id="flight-speed-value" aria-label="Speed">0</output><small>m/s</small></div>
+        <div id="flight-height-gauge" class="flight-gauge"><output id="flight-height-value" aria-label="Height above surface">1.1</output><small>m AGL</small></div>
+      </div>
+      <div id="flight-stick" role="group" aria-label="Move drone"><div id="flight-thumb"></div></div>
+      <div class="flight-lift"><button id="flight-up" aria-label="Ascend">↑</button><button id="flight-down" aria-label="Descend">↓</button></div>
+      <div id="flight-speeds" role="group" aria-label="Flight speed">
+        <button aria-pressed="true">5<small>m/s</small></button><button aria-pressed="false">25<small>m/s</small></button><button aria-pressed="false">80<small>m/s</small></button>
+      </div>
+    </section>
   </main>
   <p id="status" role="status">Preparing the sky…</p>
   <script type="module" src="./demo/main.js"></script>

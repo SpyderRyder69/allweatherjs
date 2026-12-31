@@ -1,5 +1,6 @@
 // One bounded Highland lake. The basin is part of the existing radial mesh.
 import {createWater,currentMap,createWaterWeather} from 'wateryjs';
+import {Frustum,Matrix4,Sphere,Vector3} from 'three';
 
 export const lakeLevel=57.05;
 export const lakeCentre=Object.freeze({x:-.4,z:-8.5});
@@ -27,7 +28,14 @@ export function createHighlandLake(bedAt){
     const local=smooth(.10,.33,bedAt(x,z)-lakeLevel);
     return local+(1-local)*smooth(1,1.12,q);
   };
-  return {depthAt,groundAt,mask,async createWater(renderer){
+  const frustum=new Frustum(),clip=new Matrix4(),sphere=new Sphere(new Vector3(lakeCentre.x,lakeLevel,lakeCentre.z),Math.hypot(rx,rz)+1);
+  const visibleFrom=camera=>{
+    camera.updateMatrixWorld();
+    clip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+    frustum.setFromProjectionMatrix(clip,camera.coordinateSystem,camera.reversedDepth);
+    return frustum.intersectsSphere(sphere);
+  };
+  return {depthAt,groundAt,mask,visibleFrom,async createWater(renderer){
     const field=currentMap({...lakeBounds,width:64,height:64,sample(x,z,v){v.depth=depthAt(x,z)}});
     const weatherField=createWaterWeather({...lakeBounds,width:20,height:20,depthAt,seed:812});
     try{

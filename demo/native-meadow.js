@@ -2,6 +2,7 @@
 // lab/index.html (MIT, maxliebscher). Native node material only.
 import {DirectionalLight,HemisphereLight,MathUtils} from 'three';
 import {createGrass,createGrassWind,grassProfiles} from 'weedsjs/grass';
+import {flightLimits} from './flight-motion.js';
 
 // Approved reference footprint and unchanged world-space seed origin.
 // Keep this footprint for the existing separate flower placement filter.
@@ -39,14 +40,19 @@ export function meadowWindTarget(s){
   const strength=Math.hypot(s.windX,s.windZ),scale=strength>1.8?1.8/strength:1;
   return [s.windX*scale,s.windZ*scale];
 }
-export function createNativeMeadow(groundAt,native,light='sunset',rockMask=()=>1){
+export function createNativeMeadow(groundAt,native,light='sunset',rockMask=()=>1,flight=false){
   // Classic WebGLRenderer is not WebGPURenderer with its WebGL backend.
   // Do not substitute createTurf or baked vegetation for the native field.
   if(!native)return null;
   const {x,z}=wildMeadowPlot;
-  const field=createGrass({...wildMeadowOptions,
+  const field=createGrass({...wildMeadowOptions,...(flight?{extent:flightLimits.radius+32}:{}),
     heightAt:(localX,localZ)=>groundAt(localX+x,localZ+z),
-    densityAt:(localX,localZ)=>meadowDensityAt(localX,localZ)*rockMask(localX+x,localZ+z)
+    densityAt:(localX,localZ)=>{
+      const home=meadowDensityAt(localX,localZ);
+      const d=Math.hypot(localX+x,localZ+z);
+      const density=flight?MathUtils.lerp(home,.75,MathUtils.smoothstep(d,8,26)):home;
+      return density*rockMask(localX+x,localZ+z);
+    }
   });
   field.group.position.set(x,0,z);
   field.setGrowthNode(null);
@@ -72,7 +78,11 @@ export function createNativeMeadow(groundAt,native,light='sunset',rockMask=()=>1
       const season=theme?(['summer','spring','autumn','winter'][s.season]??'peak'):'peak';
       field.setConditions({season,wetness:MathUtils.clamp(s.wetness??0,0,1),drought:0,maturity:.5});
       field.setHeight(grassProfiles.meadow.height*(1-.92*snow));
-      field.update(camera,t,wind);
+      if(flight){
+        const altitude=camera.position.y-groundAt(camera.position.x,camera.position.z);
+        field.group.visible=altitude<32;
+        if(altitude<36)field.update(camera,t,wind,null,false,1800);
+      }else field.update(camera,t,wind);
     },
     dispose(){field.group.remove(skyLight,sun,sun.target);sun.dispose();field.dispose()}
   };

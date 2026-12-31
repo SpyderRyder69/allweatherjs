@@ -4,6 +4,7 @@ import {meadowGrass} from './meadow.js';
 import {createNativeMeadow,inWildMeadowPlot} from './native-meadow.js';
 import {createHighlandStone} from './highland-stone.js';
 import {createHighlandLake,lakeTerrainHeight} from './highland-lake.js';
+import {flightStoneMask,createFlightStoneStream} from './flight-stone.js';
 
 const TAU=2*Math.PI, slices=384, rows=215;
 const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
@@ -74,6 +75,8 @@ export function createHighlandProfile(native=false,light='sunset'){
   return {
     geometry,bedAt,groundAt,lake,rocks:stone.rocks,stone,grass:meadowGrass(bedAt,true,(x,z)=>(!native||!inWildMeadowPlot(x,z))&&stone.mask(x,z)===1&&lake.mask(x,z)===1),
     createGrassLayer:native=>createNativeMeadow(bedAt,native,light,(x,z)=>stone.mask(x,z)*lake.mask(x,z)),
+    createFlightStoneStream:(group,material)=>createFlightStoneStream(group,material,bedAt),
+    createFlightGrass:native=>createNativeMeadow(bedAt,native,light,(x,z)=>stone.mask(x,z)*lake.mask(x,z)*flightStoneMask(x,z),true),
     far:firs(true,{heightAt:bedAt,count:32000,filter:forest}),
     near:firs(false,{heightAt:bedAt,count:1400,filter:forest}),
     highlands:true

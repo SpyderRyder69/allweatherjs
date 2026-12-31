@@ -1,0 +1,42 @@
+/* Only the Highlands Fly overlay; no changes to the stationary weather deck. */
+#flight-launch {
+  position:fixed; z-index:9; top:var(--top); right:calc(var(--right) + 54px);
+  min-width:70px; min-height:44px; padding:0 16px; border-radius:24px;
+  background:#152333b8; border:1px solid #ffffff55; color:white; font-weight:650;
+}
+#panel:not([hidden]) ~ #flight-launch { visibility:hidden }
+body.flying .deck,body.flying #panel { display:none!important }
+body.flying #meadow-renderer { display:none }
+#flight-controls {position:fixed;inset:0;z-index:8;pointer-events:none;font:600 13px/1.25 system-ui,sans-serif;color:#fff}
+#flight-controls button {pointer-events:auto;touch-action:none;min-width:44px;min-height:44px;color:white;border:1px solid #ffffff4d;background:#142231ac;border-radius:14px}
+#flight-controls button[aria-pressed=true] {background:#d5eaffda;color:#102130;border-color:#fff}
+#flight-look {position:absolute;right:0;top:0;width:58%;height:100%;pointer-events:auto;touch-action:none;cursor:grab}
+#flight-look:active {cursor:grabbing}
+.flight-toolbar {position:absolute;top:var(--top);left:50%;transform:translateX(-50%);display:flex;gap:8px;pointer-events:none}
+.flight-toolbar button {padding:0 14px;min-width:58px}
+.flight-gauges {position:absolute;top:calc(var(--top) + 56px);left:50%;transform:translateX(-50%);display:flex;gap:10px}
+.flight-gauge {--arc:0deg;width:64px;height:64px;border-radius:50%;display:grid;place-content:center;text-align:center;
+ background:radial-gradient(circle closest-side,#152333e0 87%,transparent 88%),conic-gradient(#d9f1ff var(--arc),#ffffff38 0);outline:1px solid #ffffff40}
+.flight-gauge output {font-size:19px;font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums}
+.flight-gauge small {font-size:10px;font-weight:500;color:#d6e1ed}
+#flight-stick {position:absolute;left:calc(var(--left) + 10px);bottom:calc(var(--bottom) + 15px);width:clamp(108px,26vw,142px);aspect-ratio:1;display:grid;place-items:center;
+ border-radius:50%;border:2px solid #ffffff75;background:#17273767;pointer-events:auto;touch-action:none;box-shadow:inset 0 0 0 12px #ffffff0c}
+#flight-stick:before,#flight-stick:after {content:'';position:absolute;background:#ffffff35;pointer-events:none}
+#flight-stick:before{width:1px;height:80%}#flight-stick:after{height:1px;width:80%}
+#flight-thumb {width:38%;height:38%;border-radius:50%;background:#ecf6ffad;border:1px solid #ffffffb0;z-index:1;pointer-events:none;box-shadow:0 2px 9px #0007}
+.flight-lift {position:absolute;right:calc(var(--right) + 8px);bottom:calc(var(--bottom) + 15px);display:flex;flex-direction:column;gap:9px}
+.flight-lift button {width:58px;height:55px;font-size:20px}
+#flight-speeds {position:absolute;left:50%;bottom:calc(var(--bottom) + 5px);transform:translateX(-50%);display:flex;gap:5px}
+#flight-speeds button {width:52px;padding:0 4px;display:flex;flex-direction:column;justify-content:center;font-size:13px}
+#flight-speeds small {font-size:9px}
+@media (orientation:portrait){
+ #flight-speeds {bottom:calc(var(--bottom) + 172px)}
+ .flight-toolbar {top:calc(var(--top) + 2px)}
+ .flight-gauges {top:calc(var(--top) + 58px)}
+}
+@media (orientation:landscape) and (max-height:460px){
+ .flight-gauge{width:53px;height:53px}
+ .flight-gauge output{font-size:16px}
+ #flight-stick{width:112px}
+ .flight-lift button{height:48px}
+}

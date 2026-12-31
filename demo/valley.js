@@ -49,6 +49,9 @@ ${crownMotion}
 #endif
 #ifdef STONE
 attribute vec3 stoneColour;
+#ifdef FLIGHT_STONE
+attribute vec3 stoneAnchor;
+#endif
 varying vec3 stonePigment;
 #endif
 varying vec3 site,n;
@@ -59,6 +62,10 @@ void main(){
   n=normal;
   #ifdef STONE
     stonePigment=stoneColour;
+    #ifdef FLIGHT_STONE
+      float detail=1.-smoothstep(32.,56.,length(cameraPosition-stoneAnchor));
+      site=mix(stoneAnchor,position,detail);
+    #endif
   #endif
   #ifdef FIR
     float a=6.28*grain.x+position.y*grain.z*.085;
@@ -358,7 +365,7 @@ void main(){
 
 const uniform=value=>({value});
 export function createValley(scene,sky,gpuMaterial,renderer,gpuPass,plant,profile){
-  let film,banks,water;
+  let film,banks,water,flightGrass,flightRocks,flightActive=false;
   const firAtlas=needles();
   const far=profile?.far??firs(true),near=profile?.near??firs(),stands=treeCover(near,far);
   const groundAt=profile?.groundAt??((x,z)=>Math.max(ridge(x,z),lake));
@@ -372,8 +379,9 @@ export function createValley(scene,sky,gpuMaterial,renderer,gpuPass,plant,profil
   const group=new T.Group();
   const tree=profile?undefined:plant&&frameTree(group,u,plant);
   scene.add(group);
+  const makeMaterial=defines=>gpuMaterial?gpuMaterial(fragmentShader,u,defines):new T.ShaderMaterial({vertexShader,fragmentShader,uniforms:u,defines,side:T.DoubleSide});
   function add(name,geometry,defines){
-    const material=gpuMaterial?gpuMaterial(fragmentShader,u,defines):new T.ShaderMaterial({vertexShader,fragmentShader,uniforms:u,defines,side:T.DoubleSide});
+    const material=makeMaterial(defines);
     const mesh=new T.Mesh(geometry,material);
     mesh.name=name;mesh.frustumCulled=!!defines.STONE;group.add(mesh);
   }
@@ -388,8 +396,23 @@ export function createValley(scene,sky,gpuMaterial,renderer,gpuPass,plant,profil
   }
   const grassLayer=profile?.createGrassLayer?.(!!renderer.isWebGPURenderer);
   if(grassLayer)group.add(grassLayer.group);
+  function setFlight(enabled){
+    if(!profile||enabled===flightActive)return;
+    flightActive=enabled;
+    if(enabled){
+      flightGrass=profile.createFlightGrass?.(!!renderer.isWebGPURenderer);
+      if(flightGrass)group.add(flightGrass.group);
+      if(grassLayer)grassLayer.group.visible=false;
+      flightRocks=profile.createFlightStoneStream(group,makeMaterial({HIGHLANDS:1,STONE:1,FLIGHT_STONE:1}));
+    }else{
+      flightGrass?.dispose();flightGrass=undefined;
+      flightRocks?.dispose();flightRocks=undefined;
+      if(grassLayer)grassLayer.group.visible=true;
+    }
+  }
   return {
-    groundAt,
+    groundAt,setFlight,
+    get flightPending(){return !!flightRocks?.pending},
     async initWater(){
       if(!profile?.lake)return;
       group.visible=false;
@@ -436,7 +459,10 @@ export function createValley(scene,sky,gpuMaterial,renderer,gpuPass,plant,profil
         u.power.value+=.3*s.moonlight;
         u.beam.value.setRGB(.34,.54,.99);
       }
-      grassLayer?.update(s,camera,theme);
+      if(flightActive){
+        flightRocks?.update(camera);
+        flightGrass?.update(s,camera,theme);
+      }else grassLayer?.update(s,camera,theme);
       water?.weather(s);
     },
     get surface(){
@@ -444,12 +470,15 @@ export function createValley(scene,sky,gpuMaterial,renderer,gpuPass,plant,profil
       return film.surface;
     },
     frame(camera,state,theme){
-      if(!theme&&!film)return water?water.render(scene,camera,state.time):renderer.render(scene,camera);
+      // Only in Fly mode, skip the opaque capture/composite when the entire
+      // lake lies outside the frustum. Weather still updates its native state.
+      const visibleWater=!flightActive||profile.lake.visibleFrom(camera)?water:undefined;
+      if(!theme&&!film)return visibleWater?visibleWater.render(scene,camera,state.time):renderer.render(scene,camera);
       film??=seasonLight(renderer,gpuPass);
-      film.render(scene,camera,state,theme,water);
+      film.render(scene,camera,state,theme,visibleWater);
     },
     dispose(){
-      water?.dispose();film?.dispose();banks?.dispose();tree?.dispose();grassLayer?.dispose();
+      setFlight(false);water?.dispose();film?.dispose();banks?.dispose();tree?.dispose();grassLayer?.dispose();
       group.removeFromParent();firAtlas.dispose();stands.dispose();
       for(const m of group.children){m.geometry.dispose();m.material.dispose()}
     }
