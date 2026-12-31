@@ -365,6 +365,7 @@ export function createValley(scene,sky,gpuMaterial,renderer,gpuPass,plant,profil
   return {
     groundAt,
     highlands:!!profile,
+    nativeMeadow:!!grassLayer,
     place(theme,camera,yaw,level){tree?.frame(theme,camera,yaw,level)},
     update(s,camera,theme){
       tree?.update(s);

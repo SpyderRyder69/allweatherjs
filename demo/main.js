@@ -254,9 +254,10 @@ function size(place=false){
     // Keep the foot of the shower and the ridgeline above the station.
     // Resizing preserves any pitch the user has added by dragging.
     const covered=plate?.cloudscape?Math.max(0,.96-document.querySelector('.deck').getBoundingClientRect().top/height):0;
-    const pitch=homePitch()-(valley?.highlands ? .115 : 0)-Math.atan(covered*Math.tan(camera.fov*Math.PI/360));
+    if(valley?.nativeMeadow)camera.fov=54;
+    const pitch=valley?.nativeMeadow?-.16:homePitch()-(valley?.highlands ? .115 : 0)-Math.atan(covered*Math.tan(camera.fov*Math.PI/360));
     if(place){
-      camera.position.set(0,valley?.highlands?valley.groundAt(0,0)+3.2:plate?.eye??52,0);
+      camera.position.set(0,valley?.highlands?valley.groundAt(0,0)+(valley.nativeMeadow?1.05:3.2):plate?.eye??52,0);
       camera.rotation.set(pitch,yaw,0,'YXZ');
     }else{
       camera.rotation.y+=yaw-home;
@@ -292,7 +293,7 @@ async function selectView(next,level,restore=false){
           renderer.isWebGPURenderer?import('./lens-gpu.js'):null,highlands?null:makeMaterials(renderer)]);
         const profile=highlands?await import('./highlands.js'):null;
         if(ticket!==revision)return;
-        candidate=createValley(scene,sky,native?.valleyMaterial,renderer,post?.gpuMaterial,plant,profile?.createHighlandProfile());
+        candidate=createValley(scene,sky,native?.valleyMaterial,renderer,post?.gpuMaterial,plant,profile?.createHighlandProfile(!!renderer.isWebGPURenderer));
       }
     }
     if(ticket!==revision){candidate?.dispose();return}
@@ -320,6 +321,11 @@ async function selectView(next,level,restore=false){
     size(place);
     previous=undefined;
     canvas.dataset.view=view;
+    const meadowStatus=$('meadow-renderer');
+    meadowStatus.hidden=!highlands;
+    meadowStatus.textContent=renderer.isWebGPURenderer
+      ?'WebGPU · Wild Meadow (native High)'
+      :'WebGL 2 classic · Wild Meadow unavailable';
     const button=$('view').querySelector('[aria-pressed=true]');
     canvas.setAttribute('aria-label',button.title+'. Drag to look around.');
     if(restore)history.replaceState(null,'',original);
