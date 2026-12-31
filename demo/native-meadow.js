@@ -3,7 +3,7 @@
 import {DirectionalLight,HemisphereLight,MathUtils} from 'three';
 import {createGrass,createGrassWind,grassProfiles} from 'weedsjs/grass';
 import {flightLimits} from './flight-motion.js';
-import {uniform,positionGeometry,positionWorld,varying,smoothstep,mix,texture,max,vec4} from 'three/tsl';
+import {uniform,positionGeometry,positionWorld,varying,smoothstep,mix,texture,max,vec3,vec4} from 'three/tsl';
 
 // Approved reference footprint and unchanged world-space seed origin.
 // Keep this footprint for the existing separate flower placement filter.
@@ -66,10 +66,10 @@ export function createNativeMeadow(groundAt,native,light='sunset',rockMask=()=>1
   // Lab High doesn't enable the meadow shadow map.
   field.group.add(skyLight,sun,sun.target);
   let wind,last;
-  const enabled=uniform(0),patched=new WeakSet();
+  const enabled=uniform(0),direct=uniform(1),debug=uniform(0),patched=new WeakSet();
   function applyLighting(s,rig){
     if(!rig)return;
-    enabled.value=rig.enabled?1:0;
+    enabled.value=rig.enabled?1:0;direct.value=rig.direct*(rig.shadowEnabled||rig.debug?1:0);debug.value=rig.debug?1:0;
     if(rig.enabled&&s.sun&&s.tint){
       sun.position.set(s.sun.x,s.sun.y,s.sun.z).multiplyScalar(88);
       sun.color.setRGB(s.tint.r,s.tint.g,s.tint.b);
@@ -86,11 +86,17 @@ export function createNativeMeadow(groundAt,native,light='sunset',rockMask=()=>1
       const tip=smoothstep(.06,.72,varying(positionGeometry.y));
       const coords=positionWorld.xz.sub(uniform(rig.contact.centre)).div(72).add(.5);
       const border=smoothstep(.37,.49,max(coords.sub(.5).abs().x,coords.sub(.5).abs().y)).oneMinus();
-      const contact=texture(rig.contact.texture,coords.clamp(0,1)).r.mul(border);
+      const rock=texture(rig.contact.texture,coords.clamp(0,1)).rg.mul(border);
+      const contact=rock.r;
       const world=positionWorld.xz;
       const tree=texture(rig.field,world.div(world.abs().add(340)).mul(.5).add(.5)).a;
+      const solar=texture(rig.solar.texture,world.div(4608).add(.5).clamp(0,1)).b;
+      const edge=smoothstep(2050,2290,max(world.x.abs(),world.y.abs())).oneMinus();
+      const shade=max(rock.g,solar.mul(edge)).mul(direct);
       const roots=mix(.68,1,tip);
-      mat.colorNode=mat.colorNode.mul(mix(1,roots.mul(max(contact,tree).mul(.46).oneMinus()),enabled));
+      mat.colorNode=mat.colorNode.mul(mix(1,roots.mul(max(contact,tree).mul(.46).oneMinus()).mul(shade.mul(.86).oneMinus()),enabled));
+      const f=mat.fieldNode;
+      mat.fieldNode=vec4(mix(f.rgb,vec3(shade.oneMinus()),debug),mix(f.a,1,debug));
       const optics=mat.opticsNode;
       mat.opticsNode=vec4(optics.x.mul(mix(1,mix(1,1.24,tip),enabled)).saturate(),optics.yzw);
       mat.needsUpdate=true;

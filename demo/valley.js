@@ -283,10 +283,28 @@ void main(){
       light*=.85+.15*max(0.,N.y);
     #endif
     #ifdef HIGHLAND_LIGHT
-      if(lightEnabled>.5){
-        float shadow=0.;
-        if(lightDirect>.005&&d<3500.)shadow=highlandShadow(site,sun,1.-lightDirect)*(1.-smoothstep(2700.,3500.,d));
-        float directVisibility=1.-.91*shadow*lightDirect;
+      if(lightEnabled>.5||lightDebug>.5){
+        vec4 solarData=solarAt(site.xz);
+        float groundShade=solarData.b*solarEdge(site.xz);
+        vec2 rockShade=localRockShadows(site.xz);
+        #ifdef FIR
+          float shadow=smoothstep(.8,3.8,highlandHeightAt(solarData)-site.y)*solarEdge(site.xz);
+        #else
+          float shadow=max(groundShade,rockShade.g);
+        #endif
+        #ifdef STONE
+          // Rock sides face the real sun; suppress the ambient floor on
+          // the dark face rather than leaving bright unlit granite.
+          float faceShade=1.-smoothstep(-.18,.48,dot(N,sun));
+          shadow=max(groundShade,faceShade*.92);
+        #endif
+        float shadowAmount=shadow*lightDirect*max(shadowEnabled,lightDebug);
+        float directVisibility=1.-.98*shadowAmount;
+        if(lightDebug>.5){
+          gl_FragColor=vec4(vec3(1.-shadowAmount),1.);
+          return;
+        }
+        light*=1.-.57*shadowAmount;
         #ifdef FIR
           // Crown interior and lower branches retain diffuse light; the
           // sun-facing outer needles and native backscatter stay luminous.
@@ -295,7 +313,7 @@ void main(){
           sunlit*=1.-.32*crownAO*lightDirect;
         #else
           float contact=highlandAt(site.xz).a;
-          float stoneContact=localRockContact(site.xz);
+          float stoneContact=rockShade.r;
           #ifdef STONE
             light*=1.-.48*contact;
             light*=1.-.62*rockSelf;
@@ -416,7 +434,7 @@ export function createValley(scene,sky,gpuMaterial,renderer,gpuPass,plant,profil
     wet:uniform(0),night:uniform(0),mist:uniform(0),flurry:uniform(0),snow:uniform(0),glow:uniform(0),
     sun:uniform(new T.Vector3()),power:uniform(0),foliage:uniform(-1),
     beam:uniform(new T.Color()),horizon:uniform(new T.Color())};
-  if(lighting)Object.assign(u,{lightEnabled:uniform(1),lightDirect:uniform(1),highlandField:uniform(lighting.field),rockContact:uniform(lighting.contact.texture),rockCentre:uniform(lighting.contact.centre)});
+  if(lighting)Object.assign(u,{lightEnabled:uniform(1),lightDirect:uniform(1),lightDebug:uniform(0),shadowEnabled:uniform(1),solarField:uniform(lighting.solar.texture),highlandField:uniform(lighting.field),rockContact:uniform(lighting.contact.texture),rockCentre:uniform(lighting.contact.centre)});
   const group=new T.Group();
   const tree=profile?undefined:plant&&frameTree(group,u,plant);
   scene.add(group);
@@ -454,6 +472,8 @@ export function createValley(scene,sky,gpuMaterial,renderer,gpuPass,plant,profil
   return {
     groundAt,setFlight,
     setLighting(enabled){if(lighting){lighting.enabled=enabled;u.lightEnabled.value=enabled?1:0}},
+    setShadowMode(mode){if(lighting){lighting.debug=mode==='debug';lighting.shadowEnabled=mode!=='off';u.lightDebug.value=lighting.debug?1:0;u.shadowEnabled.value=lighting.shadowEnabled?1:0}},
+    get shadowPending(){return !!((lighting?.enabled||lighting?.debug)&&lighting?.solar.pending)},
     get flightPending(){return !!flightRocks?.pending},
     async initWater(){
       if(!profile?.lake)return;
@@ -502,8 +522,9 @@ export function createValley(scene,sky,gpuMaterial,renderer,gpuPass,plant,profil
         u.beam.value.setRGB(.34,.54,.99);
       }
       if(lighting){
-        u.lightDirect.value=T.MathUtils.smoothstep(s.sun.y,.012,.10)*(1-.87*T.MathUtils.smoothstep(s.clouds??0,.35,.95))*(1-.7*(s.rain??0));
-        if(lighting.enabled)lighting.contact.update(camera,flightActive);
+        u.lightDirect.value=T.MathUtils.smoothstep(s.sun.y,.006,.035)*(1-.87*T.MathUtils.smoothstep(s.clouds??0,.35,.95))*(1-.7*(s.rain??0));
+        lighting.direct=u.lightDirect.value;
+        if(lighting.enabled||lighting.debug){lighting.solar.update(s.sun);lighting.contact.update(camera,flightActive,s.sun)}
       }
       if(flightActive){
         flightRocks?.update(camera);
@@ -518,6 +539,7 @@ export function createValley(scene,sky,gpuMaterial,renderer,gpuPass,plant,profil
     frame(camera,state,theme){
       // Only in Fly mode, skip the opaque capture/composite when the entire
       // lake lies outside the frustum. Weather still updates its native state.
+      if(lighting?.debug)return renderer.render(scene,camera);
       const visibleWater=!flightActive||profile.lake.visibleFrom(camera)?water:undefined;
       if(!theme&&!film)return visibleWater?visibleWater.render(scene,camera,state.time):renderer.render(scene,camera);
       film??=seasonLight(renderer,gpuPass);

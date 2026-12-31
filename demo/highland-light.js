@@ -2,6 +2,8 @@
 // No scene-depth readback, additional renderer, or full-screen contrast pass.
 import {DataTexture,RGBAFormat,LinearFilter,Vector2,Float32BufferAttribute,MathUtils} from 'three';
 import {flightStonePlan,flightStoneTile} from './flight-stone.js';
+import {sweepSolar} from './highland-sweep.js';
+export {sweepSolar} from './highland-sweep.js';
 
 export const lightFieldSize=768,lightFieldScale=340,contactSize=256,contactSpan=72;
 const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
@@ -12,7 +14,7 @@ export const heightDecode=(r,g)=>((r*256+g)/65535)*768-64;
 export function shadowWeather(s){
   // Keep diffuse contact shading in cloudy weather; only direct occlusion
   // loses contrast and gains a wider penumbra.
-  return MathUtils.smoothstep(s.sun.y,.012,.10)*(1-.87*MathUtils.smoothstep(s.clouds??0,.35,.95))*(1-.7*(s.rain??0));
+  return MathUtils.smoothstep(s.sun.y,.006,.035)*(1-.87*MathUtils.smoothstep(s.clouds??0,.35,.95))*(1-.7*(s.rain??0));
 }
 function map(data,size){
   const t=new DataTexture(data,size,size,RGBAFormat);t.minFilter=t.magFilter=LinearFilter;t.needsUpdate=true;
@@ -40,20 +42,71 @@ export function buildLightField(bedAt,stands,size=lightFieldSize){
   }
   return bytes;
 }
+// A sun-facing directional sweep computes a continuous horizon rather than
+// testing isolated ray points. Each texel inherits the occluding height
+// of the previous sunward row, reduced by the ray elevation.
+export const solarSize=768,solarSpan=4608;
+export function createSolarField(bedAt,stands,n=solarSize,span=solarSpan){
+  const step=span/n,ground=new Float32Array(n*n),tops=new Float32Array(n*n),horizon=new Float32Array(n*n);
+  const bytes=new Uint8Array(n*n*4),texture=map(bytes,n);
+  for(let z=0;z<n;z++)for(let x=0;x<n;x++){
+    const i=z*n+x;ground[i]=tops[i]=bedAt((x+.5)*step-span/2,(z+.5)*step-span/2);
+  }
+  for(const stand of stands){
+    const a=stand.attributes.root.array;
+    for(let i=0;i<a.length;i+=4){
+      const x=(a[i]+span/2)/step-.5,z=(a[i+2]+span/2)/step-.5,h=a[i+3];
+      // A crown is narrow but may cross a texel boundary; conservatively
+      // rasterize its height in the closest cell, not a point ray hit.
+      const r=Math.max(.65,h*.25/step);
+      for(let j=Math.max(0,Math.ceil(z-r));j<=Math.min(n-1,Math.floor(z+r));j++)for(let k=Math.max(0,Math.ceil(x-r));k<=Math.min(n-1,Math.floor(x+r));k++){
+        const d=Math.hypot(k-x,j-z);if(d>r)continue;
+        tops[j*n+k]=Math.max(tops[j*n+k],a[i+1]+h*(1-.40*d/r));
+      }
+      const k=Math.round(x),j=Math.round(z);
+      if(k>=0&&j>=0&&k<n&&j<n)tops[j*n+k]=Math.max(tops[j*n+k],a[i+1]+h*.84);
+    }
+  }
+  let last,worker,busy=false,readyBytes;
+  // Initial atlas is synchronous (before the first rendered frame). Later
+  // solar updates run off the render thread, with the previous map retained
+  // until a complete replacement arrives. No partial rows or frame stalls.
+  if(typeof Worker!=='undefined'){
+    try{
+      worker=new Worker(new URL('./highland-sweep-worker.js',import.meta.url),{type:'module'});
+      worker.postMessage({ground,tops,n,step});
+      worker.onmessage=e=>{readyBytes=e.data;busy=false};
+      worker.onerror=()=>{worker?.terminate();worker=undefined;busy=false;last=undefined};
+    }catch{worker=undefined}
+  }
+  function update(sun){
+    let changed=false;
+    if(readyBytes){texture.image.data=readyBytes;readyBytes=undefined;texture.needsUpdate=true;changed=true}
+    if(busy||(last&&Math.hypot(sun.x-last.x,sun.y-last.y,sun.z-last.z)<.008))return changed;
+    const first=!last;
+    last={x:sun.x,y:sun.y,z:sun.z};
+    if(worker&&!first){busy=true;worker.postMessage({sun:last});return changed}
+    sweepSolar(ground,tops,n,step,sun,bytes,horizon);
+    texture.image.data=bytes;texture.needsUpdate=true;return true;
+  }
+  return {texture,update,get pending(){return busy||!!readyBytes},dispose(){worker?.terminate();texture.dispose()}};
+
+}
 // Small snapped, camera-local contact map. Its guard band exceeds the
 // native grass reach, so a cell shift never introduces a visible edge.
-export function createRockContact(objects){
+export function createRockContact(objects,bedAt=()=>0){
   const bytes=new Uint8Array(contactSize*contactSize*4),texture=map(bytes,contactSize),centre=new Vector2(0,0);
-  const world=objects.map(o=>{const {min,max}=o.collision;return {x:(min[0]+max[0])/2,z:(min[2]+max[2])/2,rx:(max[0]-min[0])/2+.45,rz:(max[2]-min[2])/2+.45}});
-  let previous;
-  function update(camera,flight){
+  const world=objects.map(o=>{const {min,max}=o.collision;return {x:(min[0]+max[0])/2,z:(min[2]+max[2])/2,rx:(max[0]-min[0])/2+.45,rz:(max[2]-min[2])/2+.45,h:Math.max(.06,max[1]-bedAt((min[0]+max[0])/2,(min[2]+max[2])/2))}});
+  let previous,lastSun;
+  function update(camera,flight,sun={x:0,y:1,z:0}){
     const x=Math.round(camera.position.x/12)*12,z=Math.round(camera.position.z/12)*12;
-    if(x===centre.x&&z===centre.y&&previous===flight)return false;
+    if(x===centre.x&&z===centre.y&&previous===flight&&lastSun&&Math.hypot(sun.x-lastSun.x,sun.y-lastSun.y,sun.z-lastSun.z)<.008)return false;
+    lastSun={x:sun.x,y:sun.y,z:sun.z};
     centre.set(x,z);previous=flight;bytes.fill(0);
     const stones=[...world];
     if(flight){
       const a=Math.floor((x-contactSpan/2)/flightStoneTile),b=Math.floor((z-contactSpan/2)/flightStoneTile);
-      for(let i=a;i<=a+4;i++)for(let j=b;j<=b+4;j++)for(const p of flightStonePlan(i,j))stones.push({x:p.x,z:p.z,rx:Math.hypot(p.size[0],p.size[2])*.36+.4,rz:Math.hypot(p.size[0],p.size[2])*.36+.4});
+      for(let i=a;i<=a+4;i++)for(let j=b;j<=b+4;j++)for(const p of flightStonePlan(i,j))stones.push({x:p.x,z:p.z,rx:Math.hypot(p.size[0],p.size[2])*.36+.4,rz:Math.hypot(p.size[0],p.size[2])*.36+.4,h:p.size[1]*.65});
     }
     const scale=contactSize/contactSpan;
     for(const s of stones){
@@ -63,6 +116,23 @@ export function createRockContact(objects){
         const q=((i-cx)/rx)**2+((j-cz)/rz)**2;if(q>1)continue;
         const k=4*(j*contactSize+i);bytes[k]=Math.max(bytes[k],Math.round(255*(1-q)**1.5));
       }
+      // Project the actual above-ground height away from the sun. A tapered
+      // capsule has a soft silhouette and encloses the rock footprint.
+      const horizontal=Math.hypot(sun.x,sun.z);
+      if(sun.y>.005&&horizontal>.001){
+        const dx=-sun.x/horizontal,dz=-sun.z/horizontal;
+        const len=Math.min(30,s.h*horizontal/Math.max(.035,sun.y));
+        const ex=cx+dx*len*scale,ez=cz+dz*len*scale;
+        const radius=Math.max(.25,(Math.hypot(rx*dz,rz*dx)-.35*scale));
+        const pad=radius+scale*.32;
+        for(let j=Math.max(0,Math.ceil(Math.min(cz,ez)-pad));j<=Math.min(contactSize-1,Math.floor(Math.max(cz,ez)+pad));j++)for(let i=Math.max(0,Math.ceil(Math.min(cx,ex)-pad));i<=Math.min(contactSize-1,Math.floor(Math.max(cx,ex)+pad));i++){
+          const along=(i-cx)*dx+(j-cz)*dz,t=clamp(along/Math.max(.001,len*scale));
+          const dist=Math.hypot(i-cx-dx*t*len*scale,j-cz-dz*t*len*scale);
+          const width=radius*(1-.52*t),soft=.17*scale+.10*radius*t;
+          const q=(1-MathUtils.smoothstep(dist,width-soft,width+soft))*(1-MathUtils.smoothstep(t,.88,1));
+          const k=4*(j*contactSize+i)+1;bytes[k]=Math.max(bytes[k],Math.round(255*q));
+        }
+      }
     }
     texture.needsUpdate=true;return true;
   }
@@ -70,8 +140,9 @@ export function createRockContact(objects){
 }
 export function createHighlandLight(profile){
   const field=map(buildLightField(profile.bedAt,[profile.near,profile.far]),lightFieldSize);
-  const contact=createRockContact(profile.stone.objects);
-  return {field,contact,dispose(){field.dispose();contact.dispose()}};
+  const contact=createRockContact(profile.stone.objects,profile.bedAt);
+  const solar=createSolarField(profile.bedAt,[profile.near,profile.far]);
+  return {field,contact,solar,direct:1,debug:false,shadowEnabled:true,dispose(){field.dispose();contact.dispose();solar.dispose()}};
 }
 // Local curvature/height occlusion baked into each actual rock mesh, not
 // painted into its original pigments. Concave folds, underside and base.

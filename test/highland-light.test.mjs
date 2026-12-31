@@ -35,3 +35,22 @@ test('native meadow light restores approved preset on Before',()=>{
   assert.equal(sun.color.getHex(),wildMeadowLights.sunset.sun);
   layer.dispose();rig.dispose();
 });
+
+test('solar sweep produces continuous shadows on the lee of a hill and reverses with solar bearing',async()=>{
+  const {sweepSolar}=await import('../demo/highland-light.js');
+  const n=32,ground=new Float32Array(n*n),tops=new Float32Array(n*n),out=new Uint8Array(n*n*4);
+  for(let z=0;z<n;z++){ground[z*n+15]=tops[z*n+15]=8;}
+  sweepSolar(ground,tops,n,1,{x:1,y:.15,z:0},out);
+  const shade=(x,z)=>out[4*(z*n+x)+2];
+  assert.ok(shade(10,16)>230);assert.equal(shade(22,16),0);
+  sweepSolar(ground,tops,n,1,{x:-1,y:.15,z:0},out);
+  assert.ok(shade(22,16)>230);assert.equal(shade(10,16),0);
+  sweepSolar(ground,tops,n,1,{x:-.5,y:.85,z:0},out);
+  assert.equal(shade(22,16),0);
+});
+test('projected rock shadow reaches grass beyond the rock and moves with sun',()=>{
+  const r=createRockContact([{collision:{min:[-1,0,-1],max:[1,1.5,1]}}]);const c=new PerspectiveCamera();
+  const shade=(x,z)=>r.texture.image.data[4*(Math.floor((z+36)*256/72)*256+Math.floor((x+36)*256/72))+1];
+  r.update(c,false,{x:1,y:.15,z:0});assert.ok(shade(-5,0)>170);assert.equal(shade(5,0),0);
+  r.update(c,false,{x:-1,y:.15,z:0});assert.ok(shade(5,0)>170);assert.equal(shade(-5,0),0);r.dispose();
+});

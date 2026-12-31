@@ -59,7 +59,7 @@ let home=homeYaw(),tilt=homePitch();
 let quality=options.quality,playing=!quiet&&!search.has('paused'),rate=1,dirty=true;
 let audio,context,active=false;
 let renderer,sky,precipitation,valley,woodland,view,flight;
-let revision=0,disposed=false,enhancedLighting=true;
+let revision=0,disposed=false,enhancedLighting=true,shadowMode=['off','debug'].includes(search.get('shadow'))?search.get('shadow'):'on';
 const scene=new T.Scene();
 const camera=new T.PerspectiveCamera(52,1,.08,40000);
 const right=new T.Vector3();
@@ -67,6 +67,9 @@ camera.position.set(0,52,0);
 camera.rotation.order='YXZ';
 camera.rotation.set(homePitch(),home,0,'YXZ');
 const pad=n=>String(n).padStart(2,'0');
+function shadowButton(){
+  const b=$('shadow-debug');b.textContent='Shadows: '+shadowMode;indicator(b,shadowMode==='debug');
+}
 function indicator(element,value){
   if(element.getAttribute('aria-pressed')!==String(value))element.setAttribute('aria-pressed',String(value));
 }
@@ -328,10 +331,11 @@ async function selectView(next,level,restore=false){
     meadowStatus.hidden=!highlands;
     $('flight-launch').hidden=!highlands||!!flight?.active;
     $('light-compare').hidden=!highlands;
-    if(highlands)valley.setLighting(enhancedLighting);
+    $('shadow-debug').hidden=!highlands;
+    if(highlands){valley.setLighting(enhancedLighting);valley.setShadowMode(shadowMode);shadowButton()}
     meadowStatus.textContent=renderer.isWebGPURenderer
-      ?'WebGPU · Wild Meadow (native High)'
-      :'WebGL 2 classic · Wild Meadow unavailable';
+      ?'WebGPU · Wild Meadow (native) · shadow shader WGSL'
+      :'WebGL 2 classic · shadow shader GLSL';
     const button=$('view').querySelector('[aria-pressed=true]');
     canvas.setAttribute('aria-label',button.title+'. Drag to look around.');
     if(restore)history.replaceState(null,'',original);
@@ -382,6 +386,10 @@ function bind(){
     // Eliminate compositor panes as well as DOM controls, including on a paused frame.
     glass?.refresh();
     change();
+  };
+  $('shadow-debug').onclick=()=>{
+    if(view!=='highlands')return;
+    shadowMode=shadowMode==='on'?'off':shadowMode==='off'?'debug':'on';valley.setShadowMode(shadowMode);shadowButton();change();
   };
   $('light-compare').onclick=()=>{
     if(view!=='highlands')return;
@@ -573,7 +581,7 @@ function draw(dt){
   dirty=false;
 }
 function animate(now){
-  if(document.hidden||disposed||(!dirty&&!playing&&!flight?.moving&&!valley?.flightPending)){previous=deadline=undefined;return}
+  if(document.hidden||disposed||(!dirty&&!playing&&!flight?.moving&&!valley?.flightPending&&!valley?.shadowPending)){previous=deadline=undefined;return}
   if(previous!==undefined&&now<deadline-.5)return;
   const dt=previous===undefined?0:Math.min(.1,(now-previous)*.001);
   const interval=1000/(compact&&quality!=='high'?30:60);

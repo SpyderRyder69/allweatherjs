@@ -49,3 +49,8 @@ body.flying #meadow-renderer { display:none }
 #panel:not([hidden]) ~ #light-compare{visibility:hidden}
 @media (hover:hover) and (pointer:fine){#light-compare{left:calc(var(--left) + 54px)}}
 @media (orientation:portrait) and (max-width:350px){body.flying #light-compare{top:calc(var(--top) + 58px)}}
+
+
+#shadow-debug{position:fixed;z-index:9;top:calc(var(--top) + 103px);left:var(--left);min-height:44px;padding:0 12px;border:1px solid #ffffff55;border-radius:24px;background:#152333b8;color:white;font-size:13px;font-weight:650}
+#shadow-debug[aria-pressed=true]{background:#e0e8ee;color:#182431}
+#panel:not([hidden]) ~ #shadow-debug{visibility:hidden}
