@@ -12,6 +12,7 @@ import {createMistBanks} from '../src/mist.js';
 import {highlandLightGLSL} from './highland-light-shader.js';
 import {createPhotonRig,updatePhotonRig,photonWaterWeather} from './photon.js';
 import {createDetailTexture,materialDetailGLSL} from './material-detail.js';
+import {createValleyLight,valleyPhoton} from './unity-light.js';
 
 // Pressure reaches each crown after the light. The short, damped motion is
 // evaluated from the strike age, so seeking and pausing have the same pose.
@@ -418,6 +419,27 @@ void main(){
                 }
               #endif
             #endif
+            #ifdef VALLEY
+              // UNITY: the shared MATERIAL tile on Valley's own scale —
+              // one world-space lookup, longer fade than the meadow plot.
+              materialFade=1.-smoothstep(14.,64.,d);
+              if(materialFade>.001){
+                vec4 vGrain=textureLod(materialTile,site.xz*.30,materialLod(d,abs(dot(N,ray)),.11));
+                vec3 vGrad=vec3(vGrain.r-.5,0.,vGrain.g-.5);
+                vGrad-=N*dot(N,vGrad);
+                N=normalize(N-vGrad*.8*materialFade);
+                float vExposed=smoothstep(.52,.78,.48*vGrain.b+.3*detail+.22*patches);
+                vec3 vEarth=mix(vec3(.052,.038,.022),vec3(.12,.088,.05),vGrain.b);
+                albedo=mix(albedo,vEarth,vExposed*materialFade*.5);
+                albedo*=1.+(vGrain.b-.5)*.46*materialFade;
+                // UNITY fix: Valley's albedo was calibrated for the
+                // saturated legacy fill; restore its chroma and depth
+                // under the neutral PHOTON irradiance.
+                float vLuma=dot(albedo,vec3(.2126,.7152,.0722));
+                albedo=mix(vec3(vLuma),albedo,1.38)*.94;
+                roughness=mix(.88,.7+.22*vGrain.a,materialFade);
+              }
+            #endif
             #ifdef FIR
               // Use the original needle atlas as an inexpensive crown cavity term.
               float needles=smoothstep(.18,.84,crown);
@@ -428,6 +450,14 @@ void main(){
         }
         float up=clamp(N.y*.5+.5,0.,1.);
         vec3 indirect=mix(photonGround,photonSky,up)*photonAO;
+        #ifdef VALLEY
+          // UNITY fix: a slightly quieter sky fill lets the solar sweep's
+          // self-shadowing read on Valley slopes instead of washing flat.
+          indirect*=.85;
+        #endif
+        #ifdef FIRVALLEY
+          indirect*=.85;
+        #endif
         float incidence=max(0.,dot(N,sun));
         float scatter=0.;
         #ifdef FIR
@@ -437,6 +467,12 @@ void main(){
           if(materialEnabled>.5)scatter*=mix(.72,1.24,leafExposure);
           float leafLuma=dot(albedo,vec3(.2126,.7152,.0722));
           albedo=mix(vec3(leafLuma),albedo,.73);
+          #ifdef FIRVALLEY
+            // UNITY fix: the needle desaturation above is balanced for
+            // Highlands' meadow palette; Valley crowns kept their legacy
+            // saturation and read pale sage without this restore.
+            albedo=mix(vec3(leafLuma),albedo,1.5)*.93;
+          #endif
         #endif
         #ifdef GRASS
           incidence=clamp(dot(N,sun)*.72+.28,0.,1.);
@@ -461,6 +497,23 @@ void main(){
             col+=directBeam*F*mineralSpec(N,-ray,sun,r)*(1.-cap)*materialFade;
             col+=directBeam*wet*pow(nh,36.)*.09*(1.-cap)*incidence*(1.-materialFade);
           }else col+=directBeam*wet*pow(nh,36.)*.09*(1.-cap)*incidence;
+        #endif
+        #ifdef VALLEY
+          // UNITY: wet soil/rock sheen for the watershed, sun- and
+          // view-dependent like the Highlands stone term.
+          float vNh=max(0.,dot(reflect(ray,N),sun));
+          col+=directBeam*wet*pow(vNh,36.)*.09*(1.-cap)*max(0.,dot(N,sun));
+        #endif
+        #ifdef VALLEY
+          // UNITY fix: Valley's dark forest albedo sat under the meadow-
+          // calibrated neutral irradiance and lost its chroma; restore
+          // saturation in the material itself (not a frame grade).
+          float pLuma=dot(col,vec3(.2126,.7152,.0722));
+          col=mix(vec3(pLuma),col,1.22);
+        #endif
+        #ifdef FIRVALLEY
+          float fLuma=dot(col,vec3(.2126,.7152,.0722));
+          col=mix(vec3(fLuma),col,1.22);
         #endif
       }else{
         col*=mix(skyFill,1.,thick*power);
@@ -512,6 +565,17 @@ void main(){
       // Beer-Lambert transmittance from the existing weather layers; the
       // in-scattered spectrum approaches the same atmospheric horizon.
       vec3 air=photonAir+photonSun*(.045*pow(forward,9.)*(1.-mist));
+      #ifdef VALLEY
+        // UNITY fix: photonAir is the bright horizon colour. Over
+        // Highlands' bright meadow that lift is gentle; over Valley's
+        // dark forest it veils every distance, foreground included.
+        // Valley's in-scatter is deeper and more chromatic, closer to
+        // the legacy cool air its palette was tuned against.
+        air=mix(vec3(dot(air,vec3(.2126,.7152,.0722))),air,1.3)*.48;
+      #endif
+      #ifdef FIRVALLEY
+        air=mix(vec3(dot(air,vec3(.2126,.7152,.0722))),air,1.3)*.48;
+      #endif
       col=mix(col,air,1.-tr);
     }else{
       col=weatherAir(col,horizon,cool,ll,tr,forward,power,mist);
@@ -558,7 +622,10 @@ export function createValley(scene,sky,gpuMaterial,renderer,gpuPass,plant,profil
   let film,banks,water,flightGrass,flightRocks,flightActive=false;
   const firAtlas=needles();
   const far=profile?.far??firs(true),near=profile?.near??firs(),stands=treeCover(near,far);
-  const lighting=profile?.createLight?.();
+  // UNITY: Valley receives the same LIGHT/PHOTON/MATERIAL rig as Highlands,
+  // built from its own terrain and stands (demo/unity-light.js). Highlands
+  // still comes through the profile and is unchanged.
+  const lighting=profile?.createLight?.()??createValleyLight(ridge,lake,near,far);
   if(lighting){lighting.enabled=true;lighting.photon=true;lighting.photonRig=createPhotonRig()}
   const detailTexture=lighting?createDetailTexture():null;
   if(lighting)lighting.material=true;
@@ -584,10 +651,10 @@ export function createValley(scene,sky,gpuMaterial,renderer,gpuPass,plant,profil
     const mesh=new T.Mesh(geometry,material);
     mesh.name=name;mesh.frustumCulled=!!defines.STONE;group.add(mesh);
   }
-  add(profile?'Highland meadow':'Watershed',profile?.geometry??relief(),profile?{HIGHLANDS:1}:{});
-  if(!profile)add('Reservoir',new T.PlaneGeometry(2970,3290).rotateX(-Math.PI*.5).translate(0,lake,-630),{WATER:1});
-  add('Far stand',far,{FIR:1});
-  add('Near stand',near,{FIR:1});
+  add(profile?'Highland meadow':'Watershed',profile?.geometry??relief(),profile?{HIGHLANDS:1}:{VALLEY:1});
+  if(!profile)add('Reservoir',new T.PlaneGeometry(2970,3290).rotateX(-Math.PI*.5).translate(0,lake,-630),{WATER:1,VALLEY:1});
+  add('Far stand',far,profile?{FIR:1}:{FIR:1,FIRVALLEY:1});
+  add('Near stand',near,profile?{FIR:1}:{FIR:1,FIRVALLEY:1});
   if(profile?.rocks)for(const rock of profile.rocks)add('GeoloJS Highlands stone',rock,{HIGHLANDS:1,STONE:1});
   if(profile?.grass)for(const grass of profile.grass){
     const {species,lod,flower}=grass.userData;
@@ -632,7 +699,10 @@ export function createValley(scene,sky,gpuMaterial,renderer,gpuPass,plant,profil
       u.toView.value.setFromMatrix4(camera.matrixWorldInverse);
       airProfile(s,0,u.layers.value);
       const layers=s.cloudscape&&!s.passage;
-      u.layers.value.y*=lighting?.photon?(layers?1.35:2.55):layers?1.12:2.16;
+      // UNITY fix: Highlands keeps the PHOTON aerial boost; Valley's
+      // kilometre-scale sightlines were tuned on the legacy coefficients
+      // and the boosted extinction veiled even the near foreground.
+      u.layers.value.y*=(lighting?.photon&&profile)?(layers?1.35:2.55):layers?1.12:2.16;
       u.layers.value.w+=.0064*s.snow**3+(.0054-.0051*(s.passage?.weight??0))*s.rain**3;
       const hit=s.strike,source=hit?.source??s.flash;
       u.impactWave.value.set(source.x,source.z,hit?.age??0,hit&&hit.age>=0?source.strength:0);
@@ -667,6 +737,23 @@ export function createValley(scene,sky,gpuMaterial,renderer,gpuPass,plant,profil
         u.lightDirect.value=T.MathUtils.smoothstep(s.sun.y,.006,.035)*(1-.87*T.MathUtils.smoothstep(s.clouds??0,.35,.95))*(1-.7*(s.rain??0));
         lighting.direct=u.lightDirect.value;
         if(lighting.photon)updatePhotonRig(s,lighting.photonRig);
+        if(!profile&&lighting.photon){
+          // UNITY fix: the shared rig tapers its direct term hard at
+          // low sun (altitude + sqrt curve in photon.js), which is
+          // balanced for the Highlands meadow plot but leaves Valley's
+          // slopes with almost no directional light — the solar
+          // sweep's shadows exist yet have nothing to occlude, and the
+          // sky fill washes every distance alike. Valley rebalances
+          // its own rig instance: direct up (most at low sun), sky and
+          // ground fill down, so shadowed slopes separate from lit
+          // ones and long golden shadows can rake.
+          const rig=lighting.photonRig;
+          const low=1-T.MathUtils.smoothstep(s.sun.y,.05,.38);
+          rig.sun.multiplyScalar(valleyPhoton.directBase+valleyPhoton.directLowSun*low);
+          const fill=valleyPhoton.fillBase-valleyPhoton.fillLowSun*low;
+          rig.sky.multiplyScalar(fill);
+          rig.ground.multiplyScalar(fill);
+        }
         if(lighting.enabled||lighting.debug){lighting.solar.update(s.sun);lighting.contact.update(camera,flightActive,s.sun)}
       }
       if(flightActive){
@@ -692,7 +779,9 @@ export function createValley(scene,sky,gpuMaterial,renderer,gpuPass,plant,profil
       // scenes and the Before view retain the original ACES/exposure.
       const tone=renderer.toneMapping,exposure=renderer.toneMappingExposure;
       try{
-        if(photon){renderer.toneMapping=T.AgXToneMapping;renderer.toneMappingExposure=lighting.photonRig.exposure}
+        // UNITY fix: Valley's legacy-calibrated albedos sit slightly
+        // deeper under AgX than Highlands' PHOTON-calibrated meadow.
+        if(photon){renderer.toneMapping=T.AgXToneMapping;renderer.toneMappingExposure=lighting.photonRig.exposure*(profile?1:.82)}
         if(useFilm)film.render(scene,camera,state,theme,visibleWater,photon);
         else if(visibleWater)visibleWater.render(scene,camera,state.time);
         else renderer.render(scene,camera);

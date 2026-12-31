@@ -4,6 +4,8 @@ import {
 } from 'three';
 import {localAirGLSL} from '../../src/local-air.js';
 import {canopyGLSL} from './canopy.js';
+import {createPhotonRig,updatePhotonRig} from '../photon.js';
+import {photonBeam,photonDome} from '../unity-light.js';
 
 const axes=/* glsl */`
 uniform vec3 sunOrigin,sunAcross,sunRise,sunDepth;
@@ -19,6 +21,7 @@ void main(){
 }
 `;
 export const field=axes+canopyGLSL+/* glsl */`
+uniform float unity;
 uniform vec3 eyePoint;
 uniform sampler2D groveMap;
 uniform vec3 keyDir,beam,dome,skyMist,shaft;
@@ -55,7 +58,11 @@ const ref=value=>({value});
 const v=()=>ref(new Vector3());
 const center=new Vector3(0,5,-4);
 const size=34,span=64;
-export function makeSun(renderer,world,makeMaterial,quality){
+export function makeSun(renderer,world,makeMaterial,quality,options={}){
+  // UNITY: daylight beam/dome come from the shared PHOTON rig unless the
+  // before/after comparison asks for the legacy woodland rig.
+  let unityEnabled=options.unity!==false;
+  const rig=createPhotonRig();
   const u={sunAcross:v(),sunRise:v(),sunDepth:v(),sunOrigin:ref(center),
     keyDir:v(),shaft:v(),beam:v(),dome:v(),skyMist:v(),climate:ref(new Vector4()),
     breeze:ref(new Vector4()),season:ref(new Vector4()),texel:ref(0),groveMap:ref(null)};
@@ -79,9 +86,32 @@ export function makeSun(renderer,world,makeMaterial,quality){
     if(ray.y<.03){ray.y=.03;ray.normalize()}
     const flash=s.charge;
     const opening=1-Math.min(1,Math.max(0,(s.clouds-.49)/.29));
-    const direct=(2.65+.54*opening)*s.sunlight+.33*s.moonlight;
-    u.beam.value.set(s.tint.r,s.tint.g,s.tint.b).multiplyScalar(direct);
-    if(s.night>.7)u.beam.value.set(.136,.205,.384).multiplyScalar(s.moonlight);
+    updatePhotonRig(s,rig);
+    const usePhoton=unityEnabled&&s.night<=.7;
+    if(usePhoton){
+      const b=photonBeam(rig);
+      u.beam.value.set(b[0],b[1],b[2]);
+      // UNITY fix: the rig deliberately neutralises its sun colour
+      // (photon.js mixes the atmosphere tint back toward white), which
+      // is right for the open meadow but strips the woodland's low-sun
+      // warmth. At sunset, steer the beam colour back toward the host
+      // atmosphere tint at the same magnitude.
+      const warm=Math.min(1,Math.max(0,s.sunset??0));
+      if(warm>0){
+        const beam=u.beam.value,mag=beam.length();
+        if(mag>1e-4){
+          warmDir.set(s.tint.r,s.tint.g,s.tint.b);
+          if(warmDir.lengthSq()>1e-6){
+            warmDir.normalize();
+            beam.divideScalar(mag).lerp(warmDir,.85*warm).normalize().multiplyScalar(mag);
+          }
+        }
+      }
+    }else{
+      const direct=(2.65+.54*opening)*s.sunlight+.33*s.moonlight;
+      u.beam.value.set(s.tint.r,s.tint.g,s.tint.b).multiplyScalar(direct);
+      if(s.night>.7)u.beam.value.set(.136,.205,.384).multiplyScalar(s.moonlight);
+    }
     // At peak discharge the channel becomes the dominant key. Reuse the
     // existing canopy map so wet leaves and their shadows turn together.
     const hit=s.strike,peak=hit?.returnStroke??0;
@@ -91,12 +121,38 @@ export function makeSun(renderer,world,makeMaterial,quality){
       ray.lerp(flashDirection,Math.min(1,peak*2)).normalize();
       u.beam.value.multiplyScalar(1-peak).addScaledVector(lightning,peak*3.48);
     }
-    const dry=1-s.wetness;
-    u.dome.value.set(.79+.12*dry,.96,1.08).multiplyScalar(s.ambient*(1.43+.82*s.rain+.58*s.storm));
+    if(usePhoton){
+      const d=photonDome(rig);
+      u.dome.value.set(d[0],d[1],d[2]).multiplyScalar(1+.35*s.rain+.2*s.storm);
+      // UNITY fix: warm the dome's channel balance at sunset the same
+      // way the legacy autumn palette did, so the sky fill stops
+      // cooling the beam's restored warmth back to grey.
+      const warmD=Math.min(1,Math.max(0,s.sunset??0))*(1-s.night);
+      if(warmD>0){
+        u.dome.value.x*=1+.34*warmD;
+        u.dome.value.y*=1-.06*warmD;
+        u.dome.value.z*=1-.30*warmD;
+      }
+    }else{
+      const dry=1-s.wetness;
+      u.dome.value.set(.79+.12*dry,.96,1.08).multiplyScalar(s.ambient*(1.43+.82*s.rain+.58*s.storm));
+    }
     u.dome.value.addScaledVector(lightning,flash);
     u.shaft.value.copy(u.beam.value).multiplyScalar(1.31*opening*opening);
     const sunlight=opening*s.daylight;
     u.skyMist.value.set(s.horizon.r*(.81+.22*sunlight),s.horizon.g*.99,s.horizon.b*(.94-.3*sunlight));
+    if(usePhoton){
+      u.skyMist.value.copy(rig.air).multiplyScalar(1.15);
+      // UNITY fix: rig air is desaturated toward its own luminance, so
+      // a peach horizon arrives lilac-grey. At sunset, blend the mist
+      // back toward the host horizon colour the legacy mist was built
+      // from (red kept, blue pulled down).
+      const warmM=Math.min(1,Math.max(0,s.sunset??0))*(1-s.night);
+      if(warmM>0){
+        warmMist.set(s.horizon.r*(.81+.22*sunlight),s.horizon.g*.99,s.horizon.b*(.94-.3*sunlight));
+        u.skyMist.value.lerp(warmMist,.85*warmM);
+      }
+    }
     u.skyMist.value.addScaledVector(u.dome.value,.087+.078*s.storm);
     u.skyMist.value.addScaledVector(lightning,.64*flash);
     const sunbreak=s.sunset*opening*(1-s.night);
@@ -159,8 +215,9 @@ export function makeSun(renderer,world,makeMaterial,quality){
       renderer.autoClear=clear;
     }
   }
-  return {u,update,detail,invalidate(){previous=undefined},dispose(){target.dispose();caster.dispose()}};
+  return {u,update,detail,setUnity(value){unityEnabled=value},invalidate(){previous=undefined},dispose(){target.dispose();caster.dispose()}};
 }
+const warmDir=new Vector3(),warmMist=new Vector3();
 const lightning=new Vector3(.69,.85,1.18);
 const flashDirection=new Vector3();
 const moonMist=new Vector3(.036,.09,.19);

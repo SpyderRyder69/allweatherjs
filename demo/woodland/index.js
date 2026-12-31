@@ -10,14 +10,15 @@ import {makeSun} from './sun.js';
 import {woodlandFloor,floorAt} from './stand.js';
 import {leaf,bead,shadeForest} from './light.js';
 
-export async function createWoodland(scene,renderer,quality='high'){
+export async function createWoodland(scene,renderer,quality='high',options={}){
   const group=new Scene(),particles=new Scene();
   group.name='Woodland';particles.name='Woodland precipitation';
   const makeMaterial=await makeMaterials(renderer);
-  const sun=makeSun(renderer,group,makeMaterial,quality);
+  const sun=makeSun(renderer,group,makeMaterial,quality,options);
   const branches=new Batch();
   const {meshes,groundVisibility}=woodlandFloor(branches,quality);
-  const u={...sun.u,patina:{value:makeGrain()},canopy:{value:canopyLight(meshes)},groundVisibility};
+  const u={...sun.u,patina:{value:makeGrain()},canopy:{value:canopyLight(meshes)},groundVisibility,
+    unity:{value:options.unity===false?0:1}};
   const taps=quality==='high'?24:quality==='medium'?14:8;
   const lens=await createLens(renderer,context=>createLocalAir(context,u,taps));
   const subject=createSprig(group,branches,makeMaterial('chestnut',leaf,u),
@@ -78,5 +79,9 @@ export async function createWoodland(scene,renderer,quality='high'){
     sun.invalidate();
     lens.air.invalidate();
   }
-  return {position,fit,frame,update,dispose,group,groundAt:floorAt,subject,sun,precipitation,reset,air:lens.air,optics,surface:lens.surface};
+  function setUnity(enabled){
+    u.unity.value=enabled?1:0;
+    sun.setUnity(enabled);
+  }
+  return {position,fit,frame,update,dispose,group,groundAt:floorAt,subject,sun,precipitation,reset,air:lens.air,optics,surface:lens.surface,setUnity};
 }

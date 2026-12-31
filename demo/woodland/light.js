@@ -51,7 +51,9 @@ vec3 foliage(vec3 base,vec3 norm,vec3 view,float light,float occlusion){
   float lifted=.43+.53*skyward+.26*abs(norm.y)+through*(.14+.26*climate.x);
   vec3 ambient=dome*lifted*occlusion;
   ambient+=season.y*season.w*occlusion*vec3(.44,.153,.022)*(.46+through+mu);
-  float gloss=pow(clamp(dot(reflect(-view,face),keyDir),0.,1.),46.);
+  // UNITY: a wet cuticle answers the sun and the viewing angle harder;
+  // the dry-leaf gloss is unchanged when the comparison is off.
+  float gloss=pow(clamp(dot(reflect(-view,face),keyDir),0.,1.),46.)*(1.+1.15*climate.x*unity);
   float grazing=pow(1.-clamp(abs(nv),0.,1.),3.);
   return base*(ambient+direct)+beam*gloss*light*.046+dome*(.004+.028*grazing)*occlusion;
 }
@@ -109,6 +111,24 @@ void main(){
   base=mix(base,sap,.136*pore.g+.095*cortex.g+.33*edge+.16*crossVein);
   base=mix(base,sap,.76*mid+.45*rib);
   vec3 rgb=foliage(base,norm,view,glimmer,.66+.33*skylight(site));
+  // UNITY: veins stay readable against the backlight — they block the
+  // transmission the blade around them glows with — and the thin margin
+  // carries the sun through at grazing backlight angles.
+  // UNITY fix: measure transmission against the view-facing side of
+  // the blade, as foliage() does — the raw orientation normal points
+  // sunward on a backlit leaf, which zeroed the term exactly when it
+  // should have been strongest.
+  vec3 faceL=norm*(dot(norm,view)<0.?-1.:1.);
+  float throughL=clamp(-dot(faceL,keyDir),0.,1.);
+  float backGlow=unity*throughL*glimmer;
+  float veinBlock=clamp(mid*.9+rib*.75+crossVein*.4,0.,1.);
+  // UNITY fix: the first pass was an order of magnitude too weak next
+  // to the diffuse term (a ~0.1 luminance nudge on a dark lamina), so
+  // neither the vein blocking nor the margin glow could read. The
+  // transmitted term now carries a real share of the beam, and veins
+  // occlude proportionally more of it.
+  rgb*=1.-.5*veinBlock*backGlow;
+  rgb+=base*beam*backGlow*(.5+1.3*pow(x,5.))*1.7;
   float age=smoothstep(.87,1.,t)*smoothstep(.54,.65,cortex.r);
   rgb*=vec3(1.+age,1.-.52*age,1.-.71*age);
   float left=climate.x*smoothstep(-.19,.46,norm.y);
@@ -242,6 +262,17 @@ void main(){
   float canopyLight=skylight(site);
   float ao=(.65+.35*smoothstep(.0,1.54,site.y))*(.72+.57*canopyLight);
   float contact=kind>2.5&&kind<3.5?mix(groundLight(site,width),1.,.04+.56*climate.z):1.;
+  // UNITY: trunks and branches standing on the floor take its baked
+  // contact shade too, not just the floor surface itself.
+  // UNITY fix: the floor map is baked at ground level, so the shade
+  // must fade with height above the contact — full strength at the
+  // base, gone by roughly head height — instead of darkening the
+  // whole trunk with the floor's footprint value.
+  if(kind<.5){
+    float baseFade=1.-smoothstep(.12,1.7,site.y);
+    float trunkContact=mix(groundLight(site,width),1.,.38);
+    contact=mix(contact,mix(1.,trunkContact,baseFade),unity);
+  }
   ao*=contact;
   if(kind>.5&&kind<1.5){
     float edge=abs(chart.x-.5)*2.;
