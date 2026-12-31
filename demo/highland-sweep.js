@@ -1,12 +1,14 @@
 // Shared pure CPU horizon sweep, also run off the rendering thread.
 const smooth=(v,a,b)=>{const t=Math.max(0,Math.min(1,(v-a)/(b-a)));return t*t*(3-2*t)};
-export function sweepSolar(ground,tops,n,step,sun,bytes,horizon=new Float32Array(n*n)){
+export function createSolarSweep(ground,tops,n,step,sun,bytes,horizon=new Float32Array(n*n)){
   const xMajor=Math.abs(sun.x)>=Math.abs(sun.z);
   const major=xMajor?sun.x:sun.z,minor=xMajor?sun.z:sun.x;
   const stride=major>=0?-1:1,ratio=minor/Math.max(.00001,Math.abs(major));
   const rise=step*Math.max(0,sun.y)/Math.max(.00001,Math.abs(major));
   const at=(m,k)=>xMajor?k*n+m:m*n+k;
-  for(let m=stride<0?n-1:0;m>=0&&m<n;m+=stride){
+  let m=stride<0?n-1:0;
+  return (rows=n)=>{
+  for(let row=0;row<rows&&m>=0&&m<n;row++,m+=stride){
     for(let k=0;k<n;k++){
       const i=at(m,k),prev=m-stride;
       let ray=-64;
@@ -23,5 +25,9 @@ export function sweepSolar(ground,tops,n,step,sun,bytes,horizon=new Float32Array
       bytes[o+3]=255;
     }
   }
-  return bytes;
+  return m<0||m>=n;
+  };
+}
+export function sweepSolar(ground,tops,n,step,sun,bytes,horizon){
+  createSolarSweep(ground,tops,n,step,sun,bytes,horizon)(n);return bytes;
 }

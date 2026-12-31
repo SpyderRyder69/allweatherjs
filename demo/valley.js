@@ -472,8 +472,8 @@ export function createValley(scene,sky,gpuMaterial,renderer,gpuPass,plant,profil
   return {
     groundAt,setFlight,
     setLighting(enabled){if(lighting){lighting.enabled=enabled;u.lightEnabled.value=enabled?1:0}},
-    setShadowMode(mode){if(lighting){lighting.debug=mode==='debug';lighting.shadowEnabled=mode!=='off';u.lightDebug.value=lighting.debug?1:0;u.shadowEnabled.value=lighting.shadowEnabled?1:0}},
-    get shadowPending(){return !!((lighting?.enabled||lighting?.debug)&&lighting?.solar.pending)},
+    setShadowMode(mode){if(lighting){lighting.debug=mode==='debug';lighting.shadowEnabled=mode!=='off';if(lighting.shadowEnabled){lighting.enabled=true;u.lightEnabled.value=1}u.lightDebug.value=lighting.debug?1:0;u.shadowEnabled.value=lighting.shadowEnabled?1:0}},
+    get shadowPending(){return !!((lighting?.enabled||lighting?.debug)&&lighting?.solar.needsFrame)},
     get flightPending(){return !!flightRocks?.pending},
     async initWater(){
       if(!profile?.lake)return;

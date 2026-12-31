@@ -5,7 +5,7 @@ import {makeMaterials} from './plant.js';
 import {gust} from './squall.js';
 import {createWeather,createWeatherSky,createPrecipitation,createWeatherSound,presets,
   createSquall,createLightning,createStormFront} from '../src/index.js';
-import {moments,initialScene,viewLink} from './start.js';
+import {moments,initialScene,viewLink,initialPlaying} from './start.js';
 import {skies} from './skies.js';
 import {bindFlight} from './flight-controls.js';
 
@@ -56,10 +56,10 @@ const homeYaw=()=> (shot()?.yaw??0)+Math.max(0,1.39-innerWidth/Math.max(1,innerH
   (weather?.stormFront ? .174 : shot()?.adjust??.266);
 const homePitch=()=>shot()?.pitch??.19;
 let home=homeYaw(),tilt=homePitch();
-let quality=options.quality,playing=!quiet&&!search.has('paused'),rate=1,dirty=true;
+let quality=options.quality,playing=initialPlaying(search,quiet),rate=1,dirty=true;
 let audio,context,active=false;
 let renderer,sky,precipitation,valley,woodland,view,flight;
-let revision=0,disposed=false,enhancedLighting=true,shadowMode=['off','debug'].includes(search.get('shadow'))?search.get('shadow'):'on';
+let revision=0,disposed=false,shadowMode=['off','debug'].includes(search.get('shadow'))?search.get('shadow'):'on',enhancedLighting=true;
 const scene=new T.Scene();
 const camera=new T.PerspectiveCamera(52,1,.08,40000);
 const right=new T.Vector3();
@@ -69,6 +69,10 @@ camera.rotation.set(homePitch(),home,0,'YXZ');
 const pad=n=>String(n).padStart(2,'0');
 function shadowButton(){
   const b=$('shadow-debug');b.textContent='Shadows: '+shadowMode;indicator(b,shadowMode==='debug');
+  b.setAttribute('aria-label','Shadows: '+shadowMode+'; tap to change');
+  indicator($('light-compare'),enhancedLighting);
+  $('light-compare').textContent=enhancedLighting?'Light: After':'Light: Before';
+  canvas.dataset.shadowMode=shadowMode;
 }
 function indicator(element,value){
   if(element.getAttribute('aria-pressed')!==String(value))element.setAttribute('aria-pressed',String(value));
@@ -227,8 +231,9 @@ function share(){
     params.delete('front');
     params.set('time',$('hour-value').value);
   }
-  if(playing)params.delete('paused');
-  else params.set('paused','');
+  if(playing){params.delete('paused');params.set('play','1')}
+  else{params.delete('play');params.set('paused','')}
+  if(view==='highlands'&&shadowMode!=='on')params.set('shadow',shadowMode);else params.delete('shadow');
   if(search.has('quality')||quality!==options.quality)params.set('quality',quality);
   else params.delete('quality');
   for(const id of [...channels,'snow'])params.delete(id);
@@ -319,7 +324,8 @@ async function selectView(next,level,restore=false){
       choose('quality',quality);
       woodland?.reset();
       speed(1);glass?.reset();
-      pause(quiet||search.has('paused'));
+      // Reset the scene, not the user's current playback choice.
+      pause(!playing);
     }
     // Older Three WebGPU versions retain disposed valley bindings on the
     // sky textures until those targets are released as well.
@@ -338,7 +344,7 @@ async function selectView(next,level,restore=false){
       :'WebGL 2 classic · shadow shader GLSL';
     const button=$('view').querySelector('[aria-pressed=true]');
     canvas.setAttribute('aria-label',button.title+'. Drag to look around.');
-    if(restore)history.replaceState(null,'',original);
+    if(restore){history.replaceState(null,'',original);share()}
     else if(canvas.dataset.ready)share();
   }catch(error){
     candidate?.dispose();
@@ -354,6 +360,8 @@ async function selectView(next,level,restore=false){
 }
 function pause(value){
   playing=!value;
+  canvas.dataset.playing=String(playing);
+  previous=deadline=undefined;
   indicator($('play'),playing);
   $('play').title=(playing?'Pause':'Play')+' (space)';
   $('play').setAttribute('aria-label',playing?'Pause':'Play');
@@ -389,14 +397,16 @@ function bind(){
   };
   $('shadow-debug').onclick=()=>{
     if(view!=='highlands')return;
-    shadowMode=shadowMode==='on'?'off':shadowMode==='off'?'debug':'on';valley.setShadowMode(shadowMode);shadowButton();change();
+    shadowMode=shadowMode==='on'?'off':shadowMode==='off'?'debug':'on';
+    // A comparison control may not announce 'on' while Light Before
+    // has bypassed the lighting shader. The shadow mode owns that state.
+    if(shadowMode!=='off')enhancedLighting=true;
+    valley.setLighting(enhancedLighting);valley.setShadowMode(shadowMode);shadowButton();change();share();
   };
   $('light-compare').onclick=()=>{
     if(view!=='highlands')return;
-    enhancedLighting=!enhancedLighting;valley.setLighting(enhancedLighting);
-    indicator($('light-compare'),enhancedLighting);
-    $('light-compare').textContent=enhancedLighting?'Light: After':'Light: Before';
-    change();
+    enhancedLighting=!enhancedLighting;shadowMode=enhancedLighting?'on':'off';
+    valley.setLighting(enhancedLighting);valley.setShadowMode(shadowMode);shadowButton();change();share();
   };
   connect('banks',group=>{
     const next=group==='skies';
@@ -497,7 +507,7 @@ function bind(){
       camera.rotation.x=T.MathUtils.clamp(camera.rotation.x+dy,-1.48,1.35);
       camera.updateMatrixWorld();change();
     },
-    enter(){if(view!=='highlands'||!valley)return false;panel(false);valley.setFlight(true);sky.invalidateHistory();previous=undefined;change();return true},
+    enter(){if(view!=='highlands'||!valley)return false;panel(false);valley.setFlight(true);pause(false);share();sky.invalidateHistory();previous=undefined;change();return true},
     home(){size(true);sky.invalidateHistory();previous=undefined;change()},
     exit(){valley?.setFlight(false);$('flight-launch').hidden=view!=='highlands';size(true);sky.invalidateHistory();previous=undefined;change()}
   });
@@ -533,11 +543,12 @@ function bind(){
   canvas.addEventListener('webglcontextrestored',()=>{woodland?.sun.invalidate();change()});
   document.addEventListener('visibilitychange',()=>{
     if(active)audio.mute(document.hidden||!playing);
-    previous=undefined;change();
+    previous=deadline=undefined;change();
   });
+  window.addEventListener('pageshow',e=>{if(e.persisted){previous=deadline=undefined;change()}});
   window.addEventListener('pagehide',e=>{if(!e.persisted)dispose()});
 }
-let previous,deadline;
+let previous,deadline,drawCount=0;
 function draw(dt){
   if(disposed)return;
   // Particle interception and leaf runoff share the same bounded step,
@@ -578,7 +589,7 @@ function draw(dt){
   if(woodland)woodland.frame(camera,view);
   else valley.frame(camera,state,seasonArt());
   clock();showFront(state);
-  dirty=false;
+  dirty=false;drawCount++;
 }
 function animate(now){
   if(document.hidden||disposed||(!dirty&&!playing&&!flight?.moving&&!valley?.flightPending&&!valley?.shadowPending)){previous=deadline=undefined;return}
@@ -636,6 +647,7 @@ async function start(){
   if(search.get('glass')!=='off')glass=touch?touchGlass():await createGlass(renderer,document.querySelectorAll('.pane'),change);
   await selectView(options.view,quality);
   pause(!playing);bind();
+  if(search.get('play')==='1'&&search.has('paused'))share();
   for(const button of document.querySelectorAll('button'))button.disabled=false;
   draw(0);
   status.hidden=true;
@@ -643,7 +655,7 @@ async function start(){
   renderer.setAnimationLoop(animate);
   if(import.meta.env.DEV&&search.has('inspect')){
     window.inspector={renderer,scene,sky,camera,get valley(){return valley},get woodland(){return woodland},
-      get view(){return view},get flight(){return flight},get glass(){return glass},squall,get weather(){return weather},draw,pause,reset,dispose,
+      get playing(){return playing},get drawCount(){return drawCount},get view(){return view},get flight(){return flight},get glass(){return glass},squall,get weather(){return weather},draw,pause,reset,dispose,
       get precipitation(){return precipitation},get lightning(){return lightning},get audio(){return audio}};
   }
 }

@@ -54,3 +54,38 @@ test('projected rock shadow reaches grass beyond the rock and moves with sun',()
   r.update(c,false,{x:1,y:.15,z:0});assert.ok(shade(-5,0)>170);assert.equal(shade(5,0),0);
   r.update(c,false,{x:-1,y:.15,z:0});assert.ok(shade(5,0)>170);assert.equal(shade(-5,0),0);r.dispose();
 });
+
+test('worker postMessage failure keeps last atlas and incrementally completes replacement',async()=>{
+  const {createSolarField}=await import('../demo/highland-light.js');
+  const worker={postMessage(m){if(m.sun)throw Error('worker stopped')},terminate(){this.closed=true}};
+  const f=createSolarField((x,z)=>Math.abs(x)<1?8:0,[],64,64,{workerFactory:()=>worker});
+  const first={x:1,y:.12,z:0},second={x:-1,y:.12,z:0};
+  assert.equal(f.update(first),true);const data=f.texture.image.data,before=data.slice();
+  assert.equal(f.update(second),false);assert.equal(worker.closed,true);assert.equal(f.pending,true);assert.equal(f.needsFrame,true);
+  assert.deepEqual(data,before);
+  assert.equal(f.update(second),false);assert.equal(f.pending,true);
+  assert.equal(f.update(second),true);assert.equal(f.pending,false);
+  assert.equal(f.texture.image.data,data);assert.notDeepEqual(data,before);
+  f.dispose();
+});
+test('unanswered worker times out; background rows wake paused loop without replacing texture storage',async()=>{
+  const {createSolarField}=await import('../demo/highland-light.js');
+  let now=0,requests=[];
+  const worker={postMessage(m){requests.push(m)},terminate(){this.closed=true}};
+  const f=createSolarField((x,z)=>Math.abs(z)<1?8:0,[],64,64,{workerFactory:()=>worker,now:()=>now});
+  f.update({x:0,y:.1,z:1});const old=f.texture.image.data.slice();
+  const s={x:0,y:.1,z:-1};f.update(s);assert.equal(f.pending,true);assert.equal(f.needsFrame,false);assert.equal(requests.length,2);
+  now=2600;assert.equal(f.needsFrame,true);f.update(s);assert.equal(worker.closed,true);
+  assert.equal(f.update(s),true);assert.equal(f.pending,false);assert.notDeepEqual(f.texture.image.data,old);f.dispose();
+});
+test('valid worker message wakes paused frame, keeps stable texture storage, ignores mismatched request IDs',async()=>{
+  const {createSolarField}=await import('../demo/highland-light.js');
+  const worker={postMessage(m){this.last=m},terminate(){}};
+  const f=createSolarField(()=>0,[],8,8,{workerFactory:()=>worker});
+  f.update({x:1,y:.1,z:0});const data=f.texture.image.data;
+  const s={x:-1,y:.1,z:0};f.update(s);
+  const id=worker.last.id,bytes=new Uint8Array(data.length).fill(117);
+  worker.onmessage({data:{id:id+1,bytes}});assert.equal(f.needsFrame,false);
+  worker.onmessage({data:{id,bytes}});assert.equal(f.needsFrame,true);
+  assert.equal(f.update(s),true);assert.equal(f.texture.image.data,data);assert.deepEqual(data,bytes);assert.equal(f.pending,false);f.dispose();
+});

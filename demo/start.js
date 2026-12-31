@@ -18,6 +18,13 @@ export const moments={
     preset:'fair',weather:{clouds:.17,speed:1.2,fog:.198},leafWater:.43,wetness:.39}
 };
 
+// Explicit Play wins over an old screenshot link or reduced-motion default.
+// Deliberate stills (?paused) and user accessibility preferences remain valid.
+export function initialPlaying(search,reducedMotion=false){
+  if(search.get('play')==='1')return true;
+  return !reducedMotion&&!search.has('paused');
+}
+
 export function initialScene(search){
   const view=initialView(search);
   const supplied=search.get('season');

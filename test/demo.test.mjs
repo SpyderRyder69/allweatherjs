@@ -188,3 +188,13 @@ test('storm detail grows through the top of the slider and moves with the active
   assert.equal(releases,2);
   assert.equal(b.children.length,0);
 });
+
+test('explicit playback links override stale screenshot pause and reduced motion, but still links remain paused',async()=>{
+  const {initialPlaying}=await import('../demo/start.js');
+  const read=(s,quiet=false)=>initialPlaying(new URLSearchParams(s),quiet);
+  assert.equal(read(''),true);
+  assert.equal(read('paused'),false);
+  assert.equal(read('',true),false);
+  assert.equal(read('paused&play=1'),true);
+  assert.equal(read('play=1',true),true);
+});

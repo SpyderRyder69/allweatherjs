@@ -2,7 +2,7 @@
 // No scene-depth readback, additional renderer, or full-screen contrast pass.
 import {DataTexture,RGBAFormat,LinearFilter,Vector2,Float32BufferAttribute,MathUtils} from 'three';
 import {flightStonePlan,flightStoneTile} from './flight-stone.js';
-import {sweepSolar} from './highland-sweep.js';
+import {sweepSolar,createSolarSweep} from './highland-sweep.js';
 export {sweepSolar} from './highland-sweep.js';
 
 export const lightFieldSize=768,lightFieldScale=340,contactSize=256,contactSpan=72;
@@ -46,7 +46,7 @@ export function buildLightField(bedAt,stands,size=lightFieldSize){
 // testing isolated ray points. Each texel inherits the occluding height
 // of the previous sunward row, reduced by the ray elevation.
 export const solarSize=768,solarSpan=4608;
-export function createSolarField(bedAt,stands,n=solarSize,span=solarSpan){
+export function createSolarField(bedAt,stands,n=solarSize,span=solarSpan,{workerFactory=typeof Worker!=='undefined'?()=>new Worker(new URL('./highland-sweep-worker.js',import.meta.url),{type:'module'}):null,now=()=>performance.now()}={}){
   const step=span/n,ground=new Float32Array(n*n),tops=new Float32Array(n*n),horizon=new Float32Array(n*n);
   const bytes=new Uint8Array(n*n*4),texture=map(bytes,n);
   for(let z=0;z<n;z++)for(let x=0;x<n;x++){
@@ -67,29 +67,61 @@ export function createSolarField(bedAt,stands,n=solarSize,span=solarSpan){
       if(k>=0&&j>=0&&k<n&&j<n)tops[j*n+k]=Math.max(tops[j*n+k],a[i+1]+h*.84);
     }
   }
-  let last,worker,busy=false,readyBytes;
-  // Initial atlas is synchronous (before the first rendered frame). Later
-  // solar updates run off the render thread, with the previous map retained
-  // until a complete replacement arrives. No partial rows or frame stalls.
-  if(typeof Worker!=='undefined'){
+  let last,worker,job,readyBytes,fallback,serial=0,disposed=false;
+  // Keep the last complete atlas bound to the texture. This also avoids
+  // changing its backing ArrayBuffer during a WebGPU texture upload.
+  function complete(){
+    if(!readyBytes||!job)return false;
+    bytes.set(readyBytes);texture.needsUpdate=true;
+    last=job.sun;job=readyBytes=fallback=undefined;return true;
+  }
+  function fallbackJob(){
+    worker?.terminate();worker=undefined;
+    if(!job||disposed||fallback||readyBytes)return;
+    const next=new Uint8Array(bytes.length);
+    fallback={next,step:createSolarSweep(ground,tops,n,step,job.sun,next,horizon)};
+  }
+  if(workerFactory){
     try{
-      worker=new Worker(new URL('./highland-sweep-worker.js',import.meta.url),{type:'module'});
+      worker=workerFactory();
+      worker.onmessage=e=>{
+        if(disposed||!job||e.data?.id!==job.id)return;
+        const data=e.data.bytes;
+        if(!(data instanceof Uint8Array)||data.length!==bytes.length){fallbackJob();return}
+        readyBytes=data;
+      };
+      worker.onerror=fallbackJob;
+      worker.onmessageerror=fallbackJob;
       worker.postMessage({ground,tops,n,step});
-      worker.onmessage=e=>{readyBytes=e.data;busy=false};
-      worker.onerror=()=>{worker?.terminate();worker=undefined;busy=false;last=undefined};
-    }catch{worker=undefined}
+    }catch{worker?.terminate();worker=undefined}
   }
   function update(sun){
-    let changed=false;
-    if(readyBytes){texture.image.data=readyBytes;readyBytes=undefined;texture.needsUpdate=true;changed=true}
-    if(busy||(last&&Math.hypot(sun.x-last.x,sun.y-last.y,sun.z-last.z)<.008))return changed;
-    const first=!last;
-    last={x:sun.x,y:sun.y,z:sun.z};
-    if(worker&&!first){busy=true;worker.postMessage({sun:last});return changed}
-    sweepSolar(ground,tops,n,step,sun,bytes,horizon);
-    texture.image.data=bytes;texture.needsUpdate=true;return true;
+    if(disposed||![sun.x,sun.y,sun.z].every(Number.isFinite))return false;
+    let changed=complete();
+    if(!last){
+      last={x:sun.x,y:sun.y,z:sun.z};
+      sweepSolar(ground,tops,n,step,last,bytes,horizon);
+      texture.needsUpdate=true;return true;
+    }
+    if(job&&worker&&now()-job.started>2500)fallbackJob();
+    if(fallback&&fallback.step(32)){
+      readyBytes=fallback.next;changed=complete()||changed;
+    }
+    if(job||Math.hypot(sun.x-last.x,sun.y-last.y,sun.z-last.z)<.008)return changed;
+    job={id:++serial,sun:{x:sun.x,y:sun.y,z:sun.z},started:now()};
+    if(worker){
+      try{worker.postMessage({id:job.id,sun:job.sun})}catch{fallbackJob()}
+    }else fallbackJob();
+    return changed;
   }
-  return {texture,update,get pending(){return busy||!!readyBytes},dispose(){worker?.terminate();texture.dispose()}};
+  return {
+    texture,update,
+    get pending(){return !!job},
+    // During a deliberate pause no full scene draws are required while
+    // waiting for the worker. The next result/fallback row wakes the loop.
+    get needsFrame(){return !!(readyBytes||fallback||(job&&now()-job.started>2500))},
+    dispose(){disposed=true;worker?.terminate();worker=job=readyBytes=fallback=undefined;texture.dispose()}
+  };
 
 }
 // Small snapped, camera-local contact map. Its guard band exceeds the
