@@ -3,13 +3,14 @@
 import {DirectionalLight,HemisphereLight,MathUtils} from 'three';
 import {createGrass,createGrassWind,grassProfiles} from 'weedsjs/grass';
 
-// One bounded plot, translated in front of the Highlands home camera.
-// The lab uses extent=18; keep density and its native LOD, not that footprint.
+// Approved reference footprint and unchanged world-space seed origin.
+// Keep this footprint for the existing separate flower placement filter.
 export const wildMeadowPlot=Object.freeze({x:0,z:-3,extent:7.5});
+export const meadowCoverage=Object.freeze({extent:25,reach:22,fullNear:5,coreFadeStart:6.5,coreFadeEnd:8.5,tail:.12});
 export const wildMeadowOptions=Object.freeze({style:0,seed:713,quality:1,
   density:1,clumping:grassProfiles.meadow.clumping,patchSize:2.65,
   clumpSize:.46,heightVariation:grassProfiles.meadow.heightVariation,
-  extent:wildMeadowPlot.extent,distance:22,castShadow:false});
+  extent:meadowCoverage.extent,distance:22,castShadow:false});
 export const wildMeadowLights=Object.freeze({
   sunset:Object.freeze({sky:0xafceff,soil:0xd9bfaf,ambient:1.78,sun:0xffce88,power:4.15,direction:Object.freeze([.118,.17,-1])}),
   noon:Object.freeze({sky:0xcdeaff,soil:0xffe6b5,ambient:1.94,sun:0xfff0d4,power:4.55,direction:Object.freeze([-.74,1.08,-.24])}),
@@ -17,6 +18,20 @@ export const wildMeadowLights=Object.freeze({
 });
 export function inWildMeadowPlot(x,z){
   return Math.max(Math.abs(x-wildMeadowPlot.x),Math.abs(z-wildMeadowPlot.z))<=wildMeadowPlot.extent;
+}
+// Fixed, world-space coverage: preserve the approved core, extend the taper
+// beyond its previous one-metre edge and surround the stationary home camera.
+// Density is sampled only when WeedsJS grows deterministic roots. The native
+// tile LOD, distance fade, bending, shader and blade profiles remain untouched.
+export function meadowDensityAt(localX,localZ){
+  const p=meadowCoverage;
+  const d=Math.hypot(localX+wildMeadowPlot.x,localZ+wildMeadowPlot.z);
+  const core=1-MathUtils.smoothstep(Math.max(Math.abs(localX),Math.abs(localZ)),p.coreFadeStart,p.coreFadeEnd);
+  const tail=(1-MathUtils.smoothstep(d,p.fullNear,p.reach))*
+    (1-(1-p.tail)*MathUtils.smoothstep(d,p.fullNear,p.fullNear+3));
+  // Smooth union, with an exact zero at the outer radius and exact full
+  // density inside either core. No discontinuous rings or moving masks.
+  return (core+(1-core)*tail)*(1-MathUtils.smoothstep(d,p.reach-2,p.reach));
 }
 export function meadowWindTarget(s){
   // AllWeather's horizontal weather vector drives the original lab wind
@@ -28,11 +43,10 @@ export function createNativeMeadow(groundAt,native,light='sunset'){
   // Classic WebGLRenderer is not WebGPURenderer with its WebGL backend.
   // Do not substitute createTurf or baked vegetation for the native field.
   if(!native)return null;
-  const {x,z,extent}=wildMeadowPlot;
+  const {x,z}=wildMeadowPlot;
   const field=createGrass({...wildMeadowOptions,
     heightAt:(localX,localZ)=>groundAt(localX+x,localZ+z),
-    // Only taper the outermost metre of the experimental patch.
-    densityAt:(localX,localZ)=>1-MathUtils.smoothstep(Math.max(Math.abs(localX),Math.abs(localZ)),extent-1,extent)
+    densityAt:meadowDensityAt
   });
   field.group.position.set(x,0,z);
   field.setGrowthNode(null);
