@@ -10,6 +10,7 @@ import {stormBendGLSL,writeStormUniforms} from '../src/storm-front.js';
 import {soakedAir} from '../src/clouds/curtain.js';
 import {createMistBanks} from '../src/mist.js';
 import {highlandLightGLSL} from './highland-light-shader.js';
+import {createPhotonRig,updatePhotonRig,photonWaterWeather} from './photon.js';
 
 // Pressure reaches each crown after the light. The short, damped motion is
 // evaluated from the strike age, so seeking and pausing have the same pose.
@@ -143,6 +144,8 @@ ${shadowLookup}
 ${airShafts}
 #ifdef HIGHLAND_LIGHT
 ${highlandLightGLSL}
+  uniform float photonEnabled;
+  uniform vec3 photonSun,photonSky,photonGround,photonAir;
 #endif
 #ifdef WATER
 #else
@@ -182,6 +185,10 @@ void main(){
   vec3 light=mix(vec3(.39,.55,.98),vec3(.102,.13,.29),night);
   vec3 ll=beam*vec3(1.,.98,.86);
   vec3 col;
+  #ifdef HIGHLAND_LIGHT
+    float photonVisibility=1.;
+    float photonAO=1.;
+  #endif
   #ifdef WATER
     vec2 x=site.xz;
     float chop=noise(vec2(x.x*.98,x.y*3.1-time))-.5;
@@ -262,6 +269,14 @@ void main(){
       float rock=smoothstep(.30,.69,(1.-N.y)*1.8+.46*noise(site.xz*.47)+.16*field);
       vec3 lush=mix(vec3(.022,.061,.013),vec3(.115,.19,.039),smoothstep(.13,.85,meadow*.65+patches*.35));
       lush*=.72+.48*tussock+closeDetail*.37*(blade-.45);
+      #ifdef HIGHLAND_LIGHT
+        if(photonEnabled>.5){
+          // Reflectance values calibrated to mixed green and dry meadow,
+          // not a blanket colour grade. Keep original patch/noise fields.
+          lush=mix(vec3(.031,.051,.018),vec3(.099,.143,.044),smoothstep(.13,.85,meadow*.65+patches*.35));
+          lush*=.78+.40*tussock+closeDetail*.27*(blade-.45);
+        }
+      #endif
       if(foliage==2.)lush=mix(lush,lush*vec3(1.58,.83,.53),.55);
       if(foliage==3.)lush*=vec3(.88,.76,.63);
       vec3 stone=mix(vec3(.063,.068,.061),vec3(.24,.235,.19),noise(site.xz*2.9));
@@ -300,6 +315,12 @@ void main(){
         #endif
         float shadowAmount=shadow*lightDirect*max(shadowEnabled,lightDebug);
         float directVisibility=1.-.98*shadowAmount;
+        // Occlusion belongs to the direct beam, not the entire sky fill.
+        // Dark rock faces already use their actual surface normal.
+        photonVisibility=1.-shadow*shadowEnabled;
+        #ifdef STONE
+          photonVisibility=1.-groundShade*shadowEnabled;
+        #endif
         if(lightDebug>.5){
           gl_FragColor=vec4(vec3(1.-shadowAmount),1.);
           return;
@@ -309,16 +330,19 @@ void main(){
           // Crown interior and lower branches retain diffuse light; the
           // sun-facing outer needles and native backscatter stay luminous.
           float crownAO=(1.-smoothstep(.24,.85,crown))*(.45+.55*(1.-facing));
+          photonAO=1.-.52*crownAO;
           light*=1.-.46*crownAO;
           sunlit*=1.-.32*crownAO*lightDirect;
         #else
           float contact=highlandAt(site.xz).a;
           float stoneContact=rockShade.r;
           #ifdef STONE
+            photonAO=(1.-.32*contact)*(1.-.55*rockSelf);
             light*=1.-.48*contact;
             light*=1.-.62*rockSelf;
             sunlit*=1.-.27*rockSelf*lightDirect;
           #else
+            photonAO=1.-max(.52*contact,.62*stoneContact);
             light*=1.-max(.48*contact,.58*stoneContact);
           #endif
         #endif
@@ -344,7 +368,45 @@ void main(){
       float sheen=pow(max(0.,dot(reflect(ray,N),sun)),28.);
       col+=ll*solar*wet*sheen*.12*(1.-cap);
     #endif
-    col*=mix(skyFill,1.,thick*power);
+    #ifdef HIGHLAND_LIGHT
+      if(photonEnabled>.5){
+        // Shared linear irradiance: oriented diffuse sky and ground bounce,
+        // direct sunlight at actual incidence, leaf transmission only.
+        float up=clamp(N.y*.5+.5,0.,1.);
+        vec3 indirect=mix(photonGround,photonSky,up)*photonAO;
+        float incidence=max(0.,dot(N,sun));
+        float scatter=0.;
+        #ifdef FIR
+          float leafExposure=smoothstep(.24,.9,crown);
+          incidence=mix(incidence,clamp(dot(N,sun)*.64+.36,0.,1.),.43);
+          scatter=.24*pow(forward,4.)*leafExposure*(1.-facing);
+          float leafLuma=dot(albedo,vec3(.2126,.7152,.0722));
+          albedo=mix(vec3(leafLuma),albedo,.73);
+        #endif
+        #ifdef GRASS
+          incidence=clamp(dot(N,sun)*.72+.28,0.,1.);
+          scatter=.25*pow(forward,4.)*(1.-facing);
+          float grassLuma=dot(albedo,vec3(.2126,.7152,.0722));
+          albedo=mix(vec3(grassLuma),albedo,.83);
+        #endif
+        #ifdef STONE
+          float mineralLuma=dot(albedo,vec3(.2126,.7152,.0722));
+          albedo=mix(vec3(mineralLuma),albedo,.76);
+        #endif
+        vec3 diffuse=mix(albedo*(1.-wet*.36),vec3(.75,.77,.79),cap);
+        vec3 directBeam=photonSun*thick*photonVisibility;
+        col=diffuse*(indirect+directBeam*incidence);
+        col+=diffuse*directBeam*scatter*vec3(1.11,1.,.72);
+        #ifdef STONE
+          float nh=max(0.,dot(reflect(ray,N),sun));
+          col+=directBeam*wet*pow(nh,36.)*.09*(1.-cap)*incidence;
+        #endif
+      }else{
+        col*=mix(skyFill,1.,thick*power);
+      }
+    #else
+      col*=mix(skyFill,1.,thick*power);
+    #endif
     if(passing>0.){
       vec2 veil=groundShower(site-cameraPosition);
       col*=1.-passing*veil.x*.34;
@@ -384,7 +446,18 @@ void main(){
   #else
     cool*=mix(1.,skyFill,.79);
   #endif
-  col=weatherAir(col,horizon,cool,ll,tr,forward,power,mist);
+  #ifdef HIGHLAND_LIGHT
+    if(photonEnabled>.5){
+      // Beer-Lambert transmittance from the existing weather layers; the
+      // in-scattered spectrum approaches the same atmospheric horizon.
+      vec3 air=photonAir+photonSun*(.045*pow(forward,9.)*(1.-mist));
+      col=mix(col,air,1.-tr);
+    }else{
+      col=weatherAir(col,horizon,cool,ll,tr,forward,power,mist);
+    }
+  #else
+    col=weatherAir(col,horizon,cool,ll,tr,forward,power,mist);
+  #endif
   #ifdef WATER
   #else
     if(glow>.001){
@@ -425,7 +498,9 @@ export function createValley(scene,sky,gpuMaterial,renderer,gpuPass,plant,profil
   const firAtlas=needles();
   const far=profile?.far??firs(true),near=profile?.near??firs(),stands=treeCover(near,far);
   const lighting=profile?.createLight?.();
-  if(lighting)lighting.enabled=true;
+  if(lighting){lighting.enabled=true;lighting.photon=true;lighting.photonRig=createPhotonRig()}
+  const waterState={};
+  let baselineFilm=false;
   const groundAt=profile?.groundAt??((x,z)=>Math.max(ridge(x,z),lake));
   const u={...sky.reflection,toView:uniform(new T.Matrix3()),layers:uniform(new T.Vector4()),firAtlas:uniform(firAtlas),stands:uniform(stands),...sky.shadowUniforms,time:uniform(0),wind:uniform(new T.Vector2()),
     stroke:uniform(new T.Vector3()),stormAxis:uniform(new T.Vector4()),stormTiming:uniform(new T.Vector4()),passing:uniform(0),
@@ -435,6 +510,8 @@ export function createValley(scene,sky,gpuMaterial,renderer,gpuPass,plant,profil
     sun:uniform(new T.Vector3()),power:uniform(0),foliage:uniform(-1),
     beam:uniform(new T.Color()),horizon:uniform(new T.Color())};
   if(lighting)Object.assign(u,{lightEnabled:uniform(1),lightDirect:uniform(1),lightDebug:uniform(0),shadowEnabled:uniform(1),solarField:uniform(lighting.solar.texture),highlandField:uniform(lighting.field),rockContact:uniform(lighting.contact.texture),rockCentre:uniform(lighting.contact.centre)});
+  if(lighting)Object.assign(u,{photonEnabled:uniform(1),photonSun:uniform(lighting.photonRig.sun),
+    photonSky:uniform(lighting.photonRig.sky),photonGround:uniform(lighting.photonRig.ground),photonAir:uniform(lighting.photonRig.air)});
   const group=new T.Group();
   const tree=profile?undefined:plant&&frameTree(group,u,plant);
   scene.add(group);
@@ -471,6 +548,7 @@ export function createValley(scene,sky,gpuMaterial,renderer,gpuPass,plant,profil
   }
   return {
     groundAt,setFlight,
+    setPhoton(enabled){if(lighting){lighting.photon=enabled;u.photonEnabled.value=enabled?1:0}},
     setLighting(enabled){if(lighting){lighting.enabled=enabled;u.lightEnabled.value=enabled?1:0}},
     setShadowMode(mode){if(lighting){lighting.debug=mode==='debug';lighting.shadowEnabled=mode!=='off';if(lighting.shadowEnabled){lighting.enabled=true;u.lightEnabled.value=1}u.lightDebug.value=lighting.debug?1:0;u.shadowEnabled.value=lighting.shadowEnabled?1:0}},
     get shadowPending(){return !!((lighting?.enabled||lighting?.debug)&&lighting?.solar.needsFrame)},
@@ -490,7 +568,7 @@ export function createValley(scene,sky,gpuMaterial,renderer,gpuPass,plant,profil
       u.toView.value.setFromMatrix4(camera.matrixWorldInverse);
       airProfile(s,0,u.layers.value);
       const layers=s.cloudscape&&!s.passage;
-      u.layers.value.y*=layers?1.12:2.16;
+      u.layers.value.y*=lighting?.photon?(layers?1.35:2.55):layers?1.12:2.16;
       u.layers.value.w+=.0064*s.snow**3+(.0054-.0051*(s.passage?.weight??0))*s.rain**3;
       const hit=s.strike,source=hit?.source??s.flash;
       u.impactWave.value.set(source.x,source.z,hit?.age??0,hit&&hit.age>=0?source.strength:0);
@@ -524,16 +602,17 @@ export function createValley(scene,sky,gpuMaterial,renderer,gpuPass,plant,profil
       if(lighting){
         u.lightDirect.value=T.MathUtils.smoothstep(s.sun.y,.006,.035)*(1-.87*T.MathUtils.smoothstep(s.clouds??0,.35,.95))*(1-.7*(s.rain??0));
         lighting.direct=u.lightDirect.value;
+        if(lighting.photon)updatePhotonRig(s,lighting.photonRig);
         if(lighting.enabled||lighting.debug){lighting.solar.update(s.sun);lighting.contact.update(camera,flightActive,s.sun)}
       }
       if(flightActive){
         flightRocks?.update(camera);
         flightGrass?.update(s,camera,theme,lighting);
       }else grassLayer?.update(s,camera,theme,lighting);
-      water?.weather(s);
+      water?.weather(lighting?.photon?photonWaterWeather(s,lighting.photonRig,waterState):s);
     },
     get surface(){
-      film??=seasonLight(renderer,gpuPass);
+      baselineFilm=true;film??=seasonLight(renderer,gpuPass);
       return film.surface;
     },
     frame(camera,state,theme){
@@ -541,9 +620,19 @@ export function createValley(scene,sky,gpuMaterial,renderer,gpuPass,plant,profil
       // lake lies outside the frustum. Weather still updates its native state.
       if(lighting?.debug)return renderer.render(scene,camera);
       const visibleWater=!flightActive||profile.lake.visibleFrom(camera)?water:undefined;
-      if(!theme&&!film)return visibleWater?visibleWater.render(scene,camera,state.time):renderer.render(scene,camera);
-      film??=seasonLight(renderer,gpuPass);
-      film.render(scene,camera,state,theme,visibleWater);
+      const photon=!!lighting?.photon;
+      if(theme&&!photon)baselineFilm=true;
+      const useFilm=!!theme||!!(lighting?baselineFilm:film);
+      if(useFilm)film??=seasonLight(renderer,gpuPass);
+      // Scope the output transform to this one Highlands draw. Other
+      // scenes and the Before view retain the original ACES/exposure.
+      const tone=renderer.toneMapping,exposure=renderer.toneMappingExposure;
+      try{
+        if(photon){renderer.toneMapping=T.AgXToneMapping;renderer.toneMappingExposure=lighting.photonRig.exposure}
+        if(useFilm)film.render(scene,camera,state,theme,visibleWater,photon);
+        else if(visibleWater)visibleWater.render(scene,camera,state.time);
+        else renderer.render(scene,camera);
+      }finally{renderer.toneMapping=tone;renderer.toneMappingExposure=exposure}
     },
     dispose(){
       setFlight(false);lighting?.dispose();water?.dispose();film?.dispose();banks?.dispose();tree?.dispose();grassLayer?.dispose();

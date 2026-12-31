@@ -59,7 +59,7 @@ let home=homeYaw(),tilt=homePitch();
 let quality=options.quality,playing=initialPlaying(search,quiet),rate=1,dirty=true;
 let audio,context,active=false;
 let renderer,sky,precipitation,valley,woodland,view,flight;
-let revision=0,disposed=false,shadowMode=['off','debug'].includes(search.get('shadow'))?search.get('shadow'):'on',enhancedLighting=true;
+let revision=0,disposed=false,shadowMode=['off','debug'].includes(search.get('shadow'))?search.get('shadow'):'on',photonEnabled=search.get('photon')!=='before';
 const scene=new T.Scene();
 const camera=new T.PerspectiveCamera(52,1,.08,40000);
 const right=new T.Vector3();
@@ -70,8 +70,9 @@ const pad=n=>String(n).padStart(2,'0');
 function shadowButton(){
   const b=$('shadow-debug');b.textContent='Shadows: '+shadowMode;indicator(b,shadowMode==='debug');
   b.setAttribute('aria-label','Shadows: '+shadowMode+'; tap to change');
-  indicator($('light-compare'),enhancedLighting);
-  $('light-compare').textContent=enhancedLighting?'Light: After':'Light: Before';
+  indicator($('light-compare'),photonEnabled);
+  $('light-compare').textContent=photonEnabled?'Photon: After':'Photon: Before';
+  canvas.dataset.photon=photonEnabled?'after':'before';
   canvas.dataset.shadowMode=shadowMode;
 }
 function indicator(element,value){
@@ -234,6 +235,7 @@ function share(){
   if(playing){params.delete('paused');params.set('play','1')}
   else{params.delete('play');params.set('paused','')}
   if(view==='highlands'&&shadowMode!=='on')params.set('shadow',shadowMode);else params.delete('shadow');
+  if(view==='highlands'&&!photonEnabled)params.set('photon','before');else params.delete('photon');
   if(search.has('quality')||quality!==options.quality)params.set('quality',quality);
   else params.delete('quality');
   for(const id of [...channels,'snow'])params.delete(id);
@@ -338,7 +340,7 @@ async function selectView(next,level,restore=false){
     $('flight-launch').hidden=!highlands||!!flight?.active;
     $('light-compare').hidden=!highlands;
     $('shadow-debug').hidden=!highlands;
-    if(highlands){valley.setLighting(enhancedLighting);valley.setShadowMode(shadowMode);shadowButton()}
+    if(highlands){valley.setPhoton(photonEnabled);valley.setShadowMode(shadowMode);shadowButton()}
     meadowStatus.textContent=renderer.isWebGPURenderer
       ?'WebGPU · Wild Meadow (native) · shadow shader WGSL'
       :'WebGL 2 classic · shadow shader GLSL';
@@ -398,15 +400,12 @@ function bind(){
   $('shadow-debug').onclick=()=>{
     if(view!=='highlands')return;
     shadowMode=shadowMode==='on'?'off':shadowMode==='off'?'debug':'on';
-    // A comparison control may not announce 'on' while Light Before
-    // has bypassed the lighting shader. The shadow mode owns that state.
-    if(shadowMode!=='off')enhancedLighting=true;
-    valley.setLighting(enhancedLighting);valley.setShadowMode(shadowMode);shadowButton();change();share();
+    valley.setShadowMode(shadowMode);shadowButton();change();share();
   };
   $('light-compare').onclick=()=>{
     if(view!=='highlands')return;
-    enhancedLighting=!enhancedLighting;shadowMode=enhancedLighting?'on':'off';
-    valley.setLighting(enhancedLighting);valley.setShadowMode(shadowMode);shadowButton();change();share();
+    photonEnabled=!photonEnabled;
+    valley.setPhoton(photonEnabled);shadowButton();change();share();
   };
   connect('banks',group=>{
     const next=group==='skies';

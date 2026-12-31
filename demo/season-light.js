@@ -103,10 +103,10 @@ export function seasonLight(renderer,factory){
   material.name='Seasons · colour';
   const quad=new Mesh(new PlaneGeometry(2,2),material);
   scene.add(quad);
-  function render(world,camera,s,theme,water){
+  function render(world,camera,s,theme,water,photon=false){
     renderer.getDrawingBufferSize(size);
     target.setSize(size.x,size.y);texel.set(1/size.x,1/size.y);
-    calendar.set(theme?s.season:-1,s.sunset,Math.max(s.rain,s.charge*.73),s.night);
+    calendar.set(theme&&!photon?s.season:-1,s.sunset,Math.max(s.rain,s.charge*.73),s.night);
     shimmer.set(s.time%4096,theme==='summer'?s.sunlight*(1-s.rain):0,
       theme==='blue'?s.night:0,theme==='after'?s.sunlight:0);
     sunlight.copy(s.sun);

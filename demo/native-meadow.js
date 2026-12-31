@@ -3,7 +3,8 @@
 import {DirectionalLight,HemisphereLight,MathUtils} from 'three';
 import {createGrass,createGrassWind,grassProfiles} from 'weedsjs/grass';
 import {flightLimits} from './flight-motion.js';
-import {uniform,positionGeometry,positionWorld,varying,smoothstep,mix,texture,max,vec3,vec4} from 'three/tsl';
+import {applyPhotonMeadow} from './photon.js';
+import {uniform,positionGeometry,positionWorld,varying,smoothstep,mix,texture,max,vec3,vec4,dot} from 'three/tsl';
 
 // Approved reference footprint and unchanged world-space seed origin.
 // Keep this footprint for the existing separate flower placement filter.
@@ -66,17 +67,23 @@ export function createNativeMeadow(groundAt,native,light='sunset',rockMask=()=>1
   // Lab High doesn't enable the meadow shadow map.
   field.group.add(skyLight,sun,sun.target);
   let wind,last;
-  const enabled=uniform(0),direct=uniform(1),debug=uniform(0),patched=new WeakSet();
+  const enabled=uniform(0),direct=uniform(1),debug=uniform(0),photon=uniform(0),patched=new WeakSet();
   function applyLighting(s,rig){
     if(!rig)return;
     enabled.value=rig.enabled?1:0;direct.value=rig.direct*(rig.shadowEnabled||rig.debug?1:0);debug.value=rig.debug?1:0;
-    if(rig.enabled&&s.sun&&s.tint){
+    photon.value=rig.photon?1:0;
+    // The fields' native light objects remain; only their irradiance changes.
+    if(rig.photon){
+      sun.position.set(s.sun.x,s.sun.y,s.sun.z).multiplyScalar(88);
+      applyPhotonMeadow(rig.photonRig,sun,skyLight);
+    }else if(rig.enabled&&s.sun&&s.tint){
+      skyLight.color.set(p.sky);skyLight.groundColor.set(p.soil);
       sun.position.set(s.sun.x,s.sun.y,s.sun.z).multiplyScalar(88);
       sun.color.setRGB(s.tint.r,s.tint.g,s.tint.b);
       sun.intensity=3.65*(s.sunlight??1);
       skyLight.intensity=1.85*Math.max(.13,(s.ambient??.575)/.575);
     }else{
-      sun.position.fromArray(p.direction).normalize().multiplyScalar(88);sun.color.set(p.sun);sun.intensity=p.power;skyLight.intensity=p.ambient;
+      skyLight.color.set(p.sky);skyLight.groundColor.set(p.soil);sun.position.fromArray(p.direction).normalize().multiplyScalar(88);sun.color.set(p.sun);sun.intensity=p.power;skyLight.intensity=p.ambient;
     }
     for(const mesh of field.group.children){
       const mat=mesh.material;if(!mat?.colorNode||!mat.opticsNode||patched.has(mat))continue;
@@ -94,11 +101,23 @@ export function createNativeMeadow(groundAt,native,light='sunset',rockMask=()=>1
       const edge=smoothstep(2050,2290,max(world.x.abs(),world.y.abs())).oneMinus();
       const shade=max(rock.g,solar.mul(edge)).mul(direct);
       const roots=mix(.68,1,tip);
-      mat.colorNode=mat.colorNode.mul(mix(1,roots.mul(max(contact,tree).mul(.46).oneMinus()).mul(shade.mul(.86).oneMinus()),enabled));
+      const pigment=mat.colorNode;
+      const legacy=pigment.mul(mix(1,roots.mul(max(contact,tree).mul(.46).oneMinus()).mul(shade.mul(.86).oneMinus()),enabled));
+      const neutral=vec3(dot(pigment,vec3(.2126,.7152,.0722)));
+      // Keep green chlorophyll distinct from the dry straw. Calibrate
+      // reflectance, rather than saturating the fully lit final pixels.
+      const fresh=smoothstep(.015,.20,pigment.g.sub(pigment.r));
+      const photometric=mix(neutral,pigment,.94)
+        .mul(mix(vec3(.83),vec3(.69,.93,.71),fresh))
+        .mul(mix(.66,1,tip)).mul(max(contact,tree).mul(.46).oneMinus());
+      mat.colorNode=mix(legacy,photometric,photon);
       const f=mat.fieldNode;
       mat.fieldNode=vec4(mix(f.rgb,vec3(shade.oneMinus()),debug),mix(f.a,1,debug));
       const optics=mat.opticsNode;
-      mat.opticsNode=vec4(optics.x.mul(mix(1,mix(1,1.24,tip),enabled)).saturate(),optics.yzw);
+      // Native LeafLighting uses optics.y for direct-beam exposure.
+      // Leave its indirect term alone, including in the shade.
+      mat.opticsNode=vec4(optics.x.mul(mix(1,mix(1,1.24,tip),enabled.mul(photon.oneMinus()))).saturate(),
+        optics.y.mul(mix(1,shade.oneMinus(),photon)),optics.zw);
       mat.needsUpdate=true;
     }
   }
